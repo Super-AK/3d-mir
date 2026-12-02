@@ -59,7 +59,7 @@ Diese Checkliste fasst den technischen Stand zusammen und dient als Grundlage f�
 | SMTP-Zugang hinterlegt | ⬜ | F21–F24; aktuell `.eml`-Fallback |
 | Admin-Zugang für Betreiber eingerichtet | ⬜ | F64; per `npm run admin:create` |
 | DNS-Umstellung und TLS | ⬜ | F30–F33; Skripte und Checkliste vorbereitet |
-| Test auf frischer VM | ⬜ | Checkliste in `docs/INSTALLATION.md`; Re-Run auf Produktionssystem bestanden |
+| Technische Neuinstallation auf frischer VM | ✅ | Ubuntu 24.04, systemd, HTTP, NGINX-Logformat sowie Backup und Restore geprüft. [CI-Lauf](https://github.com/Super-AK/3d-mir/actions/runs/46829303031) |
 | Rechtliche Freigabe | ⬜ | F54–F59 |
 
 ## Offene Punkte vor dem Livegang
@@ -90,7 +90,8 @@ Die öffentliche Shop-Freigabe erfolgt danach separat.
 7. Länder-Allowlist bestätigen und GeoIP-Datenbank monatlich aktualisieren (F76).
 8. Etsy-App-Freigabe abwarten, danach API-Import für exakte Variationen ausführen.
 9. Portkonflikt auf `kap-srv` beheben und Installation dort abschließen (F72).
-10. Test auf einer frischen VM mit der Checkliste in `docs/INSTALLATION.md` durchführen.
+10. Den Installationsnachweis um die produktionseigenen Prüfungen für TLS,
+    Firewall und den Zahlungsanbieter ergänzen.
 
 ## Abnahmeerklärung
 

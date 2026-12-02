@@ -83,6 +83,23 @@ jobs:
             set -e
             cd /var/www/3d-mir.de
             sudo ./deploy/update-nginx-log.sh
+            probe_agent="mir-prod-logprobe-$(date +%s%N)"
+            for attempt in 1 2 3 4 5; do
+              curl -sS --max-time 5 -o /dev/null -H 'Host: www.3d-mir.de' -A "$probe_agent" \
+                -e 'https://www.3d-mir.de/?referer-wert-probe' 'http://127.0.0.1/api/health?query-wert-probe'
+              entry="$(sudo grep -F -- "$probe_agent" /var/log/nginx/3d-mir-access.log | tail -1)"
+              if [ -n "$entry" ]; then
+                printf '%s\n' "$entry" | grep -q 'GET /api/health HTTP/'
+                if printf '%s\n' "$entry" | grep -qE 'query-wert-probe|referer-wert-probe'; then
+                  echo 'Das NGINX-Zugriffslog enthält weiterhin Query oder Referer.' >&2
+                  exit 1
+                fi
+                echo 'NGINX-Zugriffslog geprüft: Pfad vorhanden, Query und Referer fehlen.'
+                break
+              fi
+              sleep 1
+            done
+            test -n "$entry"
 
       - name: Webhook-Diagnose (nur mit Marker im Commit)
         if: success() && contains(github.event.head_commit.message, '[webhook-diagnose]')

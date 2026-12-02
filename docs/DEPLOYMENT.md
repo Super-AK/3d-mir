@@ -400,6 +400,8 @@ testinterne Domain benötigt weder öffentliches DNS noch Zertifikate. Für die
 vollständige Abnahme inklusive Firewall, TLS und Zahlungsanbieter gilt die
 folgende Checkliste:
 
+Der Referenzlauf für `1.0.0-rc.109` war erfolgreich. [GitHub-Actions-Lauf](https://github.com/Super-AK/3d-mir/actions/runs/46829303031)
+
 - [ ] Ubuntu 24.04/26.04 minimal, nur SSH erreichbar.
 - [ ] Code nach `/var/www/3d-mir.de` kopieren, `sudo deploy/install.sh` ausführen.
 - [ ] Installer endet mit `Health-Check` und `{"status":"ok"}`.
