@@ -292,7 +292,11 @@ if [[ -L /etc/nginx/sites-enabled/default ]]; then
   warn "Die NGINX-Default-Site bleibt aktiv. 3D-MIR nutzt eine eigene Konfiguration: $NGINX_SITE"
 fi
 nginx -t
-systemctl reload nginx
+if systemctl is-active --quiet nginx; then
+  systemctl reload nginx
+else
+  systemctl enable --now nginx
+fi
 
 log "Firewall"
 if [[ "$SKIP_FIREWALL" != "1" ]]; then

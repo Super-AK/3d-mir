@@ -9,6 +9,8 @@ Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
   Zugriffslogs ohne Query-Parameter und Referer umgestellt werden.
 - **Abnahme:** Ein separater GitHub-Workflow führt den Ubuntu-Installer und
   einen vollständigen Backup-/Restore-Durchlauf auf einer frischen VM aus.
+  Der Installer startet NGINX, wenn der Dienst nach der Paketinstallation
+  inaktiv ist.
 
 ## [1.0.0-rc.108] – 2. Dezember 2026
 
