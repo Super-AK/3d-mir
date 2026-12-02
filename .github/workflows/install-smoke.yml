@@ -28,8 +28,18 @@ jobs:
 
       - name: 3D-MIR mit dem Installer einrichten
         run: |
-          sudo env DEBIAN_FRONTEND=noninteractive DOMAIN=mir-install.test PORT=3041 \
-            ./deploy/install.sh --non-interactive --skip-firewall --skip-tls
+          log="$RUNNER_TEMP/mir-install.log"
+          if sudo env DEBIAN_FRONTEND=noninteractive DOMAIN=mir-install.test PORT=3041 \
+            ./deploy/install.sh --non-interactive --skip-firewall --skip-tls >"$log" 2>&1; then
+            tail -15 "$log"
+          else
+            detail="$(tail -32 "$log" | sed -E $'s/\033\\[[0-9;]*m//g')"
+            detail="${detail//%/%25}"
+            detail="${detail//$'\r'/%0D}"
+            detail="${detail//$'\n'/%0A}"
+            printf '::error title=Installer fehlgeschlagen::%s\n' "$detail"
+            exit 1
+          fi
 
       - name: Dienst, Routen und Datenbank prüfen
         run: |
