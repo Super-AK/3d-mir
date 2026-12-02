@@ -3,6 +3,12 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.108] – 2. Dezember 2026
+
+- **Betriebsabnahme:** `deploy/verify-data.sh` prüft die aktive SQLite-Datenbank
+  oder eine archivierte Sicherung lesend. Die Ausgabe enthält Anzahlen für
+  Fremdschlüsselfehler und Auffälligkeiten bei Konten und Bestellungen.
+
 ## [1.0.0-rc.107] – 2. Dezember 2026
 
 - **Abhängigkeiten:** Zod 4.6.7 prüft Größenlimits von Sammlungen vor der

@@ -425,6 +425,13 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.108 – 2. Dezember 2026
+
+Lesende Daten- und Archivprüfung für den Betriebscheck ergänzt. Die private
+Auswertung der lokalen DEV-Sicherung hat dieselben verwaisten Datensätze wie
+die aktive DEV-Datenbank gezeigt. Die externe Wiederherstellungsprobe braucht
+ein Archiv vom externen Backup-Ziel.
+
 ## Release 1.0.0-rc.107 – 2. Dezember 2026
 
 Zod 4.6.7 und Vitest 4.1.12 schließen die zuvor im Lockfile gemeldeten

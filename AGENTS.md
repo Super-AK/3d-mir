@@ -35,6 +35,7 @@ npm run migrate        # SQL-Migrationen anwenden
 npm run admin:create -- --email … --name …    # Admin anlegen/Passwort setzen
 npm run uploads:cleanup -- --dry-run          # Löschfristen prüfen
 npm run orders:cleanup                        # Bestell-Cleanup
+sudo deploy/verify-data.sh                    # Datenintegrität prüfen (nur lesend)
 ```
 
 `npm run build` erzeugt `dist/` und `public/assets/`. Beide sind **generiert**
@@ -197,7 +198,7 @@ laufen – vor dem Ausrollen die Version per Health-Endpunkt prüfen.
 **Stand: 02.12.2026** – bei jedem Release aktualisieren. Maßgeblich sind
 `package.json` (Version) und `docs/OFFENE-FRAGEN.md` (F-Nummern).
 
-- Version: `1.0.0-rc.107`
+- Version: `1.0.0-rc.108`
 - Offen vor dem Shop-Livegang sind die Stripe-Live-Schaltung (F68) und die
   Freigabe des Shops im Admin (F67). Die Release-Konfiguration startet mit
   geschlossenem Shop.

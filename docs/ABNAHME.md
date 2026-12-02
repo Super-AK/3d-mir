@@ -1,6 +1,6 @@
 # Abnahme
 
-Stand: 2. Dezember 2026 · Version 1.0.0-rc.107
+Stand: 2. Dezember 2026 · Version 1.0.0-rc.108
 
 Diese Checkliste fasst den technischen Stand zusammen und dient als Grundlage für die Abnahme durch den Auftraggeber. Sie ersetzt keine rechtliche Prüfung der Texte und keine Freigabe der Preise.
 
@@ -69,6 +69,12 @@ Die Shop-Seite der Faktura-Schnittstelle wurde nach dem Update mit
 separaten Instanz geprüft. Alle 14 Prüfungen waren erfolgreich. Der Abgleich
 mit der echten Faktura-App und deren Bestandsdaten bleibt ein eigener Schritt.
 
+Eine lokale DEV-Sicherung wurde für die Datenprüfung in ein temporäres
+Verzeichnis eingelesen. Die SQLite-Integrität war in Ordnung. Die Prüfung
+meldete verwaiste Bestell- und Kundendatensätze wie im aktiven DEV-Bestand.
+Für die externe Wiederherstellungsprobe ein Archiv vom externen Speicher
+verwenden. Vor einer Bestandsbereinigung die Ursprungsdatensätze abgleichen.
+
 Shop- und Bestellabläufe werden auf DEV (`http://192.168.252.14`) geprüft.
 Nach dem freigegebenen PROD-Deployment öffnet **Admin → Veröffentlichung →
 Testkasse öffnen** den Checkout im selben Browser für 30 Minuten. Dort kann der
@@ -88,7 +94,7 @@ Die öffentliche Shop-Freigabe erfolgt danach separat.
 
 ## Abnahmeerklärung
 
-Hiermit wird die technische Umsetzung gemäß den vereinbarten Phasen 1–8 in Version 1.0.0-rc.107 abgenommen. Offene Punkte bleiben bis zur Klärung ausdrücklich zurückgestellt.
+Hiermit wird die technische Umsetzung gemäß den vereinbarten Phasen 1–8 in Version 1.0.0-rc.108 abgenommen. Offene Punkte bleiben bis zur Klärung ausdrücklich zurückgestellt.
 
 | | Auftraggeber | Auftragnehmer |
 | --- | --- | --- |

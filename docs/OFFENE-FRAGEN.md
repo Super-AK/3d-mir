@@ -32,7 +32,7 @@ Diese Liste wird gesammelt gepflegt. Bitte alle Punkte auf einmal beantworten; E
 | Versand | ✅ Erledigt | Vom Betreiber am 14.11.2026 bestätigt |
 | DNS/TLS | ✅ Erledigt | Laut Betreiber auf dem Produktivserver erledigt |
 | Rechtstexte | ✅ Erledigt | Impressum, AGB, Widerruf und Datenschutz überarbeitet und anwaltlich geprüft |
-| Betrieb/Backup | 🟡 In Arbeit | Uptime-Check eingerichtet; externes Backup-Ziel offen |
+| Betrieb/Backup | 🟡 In Arbeit | Uptime-Check eingerichtet. Externes Backup laut Betreiber aktiv. Wiederherstellung aus diesem Bestand noch zu prüfen (F61). |
 
 ---
 
@@ -62,7 +62,7 @@ Die Altseite nennt Kreditkarte, Überweisung, Nachnahme, PayPal, iDEAL und Klarn
 | F11 | 🟡 In Arbeit | **Entschieden:** Stripe Checkout für Karte, PayPal, Amazon Pay, Klarna und iDEAL. Testkonto und Testschlüssel sind eingerichtet, die Zahlungsarten sind freigeschaltet. Offen: Live-Verifizierung und Live-Webhook. |
 | F12 | ✅ Erledigt | **Entschieden:** Nachnahme zum Start nicht. Die alte Gebühr (1,00 € + 8,99 €) wird nicht übernommen.<br>*(13.11.2026)* |
 | F13 | ✅ Erledigt | **Erledigt:** Bankverbindung laut Betreiber auf dem Produktivserver unter **Admin → Zahlungen** hinterlegt.<br>*(14.11.2026)* |
-| F68 | 🟡 In Arbeit | **Livegang von Stripe:** Testmodus läuft. Offen: Live-Schlüssel (`sk_live_…`), Live-Webhook-Secret, finaler `PAYMENT_BASE_URL` und eine echte Live-Testzahlung. |
+| F68 | 🟡 In Arbeit | **Stripe-Abnahme:** Eine echte Testzahlung über die 30-Minuten-Testkasse auf PROD steht aus. Dabei Erfolgs- bzw. Abbruchrückleitung und Zustellung der signierten Stripe-Ereignisse prüfen. |
 
 ## 3. Versand ✅
 
@@ -196,7 +196,7 @@ Kontaktanfragen werden mit Länderprüfung, signiertem Zeit-Token, Honeypot, Rat
 
 ## 13. Nächste Schritte bis zum Livegang
 
-1. **Zahlung live schalten:** F68 (Stripe-Live-Schlüssel, Live-Webhook, Live-Test); Bankverbindung ist auf Prod hinterlegt.
+1. **Stripe-Live-Abnahme durchführen** (F68). Die Testkasse öffnet für 30 Minuten im Browser des angemeldeten Admins. Die öffentliche Freigabe ist F67.
 2. **Benachrichtigungen prüfen:** Test-E-Mail und Test-Telegram im Admin senden; über die Kopieoption (F24) entscheiden.
 3. **Wiederherstellung prüfen** anhand einer Sicherung vom externen Backup-Ziel (F61) in einer separaten Instanz. Die Aufbewahrungsfristen stehen unter F62.
 4. **Abnahme:** Test auf frischer VM anhand `docs/INSTALLATION.md`, danach `deploy/verify.sh` und Live-Testbestellung.

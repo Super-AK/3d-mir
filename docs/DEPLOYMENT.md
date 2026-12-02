@@ -355,7 +355,9 @@ Empfohlener Cron-Lauf (täglich):
 45 3 * * * cd /var/www/3d-mir.de && sudo -u mir3d npm run orders:cleanup -- --days 7 >>/var/log/3d-mir/cleanup.log 2>&1
 ```
 
-Externe Kopie (empfohlen, sobald Storage Box/S3 bestätigt ist – F61): Archiv zusätzlich per `rsync`/`rclone` ausleiten.
+Das externe Backup-Ziel ist laut Betreiber eingerichtet (F61). Für die
+Wiederherstellungsprobe ein Archiv von diesem Ziel abrufen, Integrität und
+Fremdschlüssel prüfen und eine geschützte Testinstanz verwenden.
 
 ### Wiederherstellung
 
@@ -366,6 +368,20 @@ sudo deploy/restore.sh /var/lib/3d-mir/backups/3d-mir-YYYYmmdd-HHMMSS.tar.gz
 Das Skript prüft die archivierte SQLite-Datenbank, legt ein Backup des aktuellen Zustands an und stoppt den Dienst. Anschließend spielt es Datenbank, Uploads, Konfiguration und `.env` ein. Der Health-Check verwendet den Port aus der wiederhergestellten Konfiguration und prüft Datenbank und Anwendungsversion.
 
 Vor einem Produktiv-Restore auf einer separaten Instanz den Bestand mit dem vorgesehenen Code prüfen. Dazu zählen `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, der Inhalt von `schema_migrations`, ein Vergleich der Bestellanzahl sowie je ein Test von Anmeldung und Bestellabruf. Wenn vor dem Update auf Migration 027 bereits Passkeys existierten, deren Bestand mit der Sicherung vor der Migration vergleichen. Eingespielte Migrationen werden nicht nachträglich geändert.
+
+Archiv und laufenden Bestand lassen sich getrennt prüfen:
+
+```bash
+sudo deploy/verify-data.sh --backup /pfad/zur/externen-sicherung.tar.gz
+sudo deploy/verify-data.sh
+```
+
+Die Archivprüfung liest nur die Datenbank in ein privates temporäres
+Verzeichnis ein. Das Skript meldet SQLite-Integrität, Fremdschlüsselfehler nach
+Beziehung sowie aggregierte Auffälligkeiten bei Konten und Bestellungen. Exit 1
+meldet Abweichungen zur fachlichen Prüfung. Vor einer Bereinigung verwaister
+Bestell- oder Zahlungsdaten nach den fehlenden Ursprungsdatensätzen in älteren
+Sicherungen suchen und den vorgesehenen Umgang mit dem Betreiber klären.
 
 ## Betriebsprüfung
 
