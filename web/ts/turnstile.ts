@@ -1,15 +1,16 @@
 type TurnstileOptions = {
   sitekey: string;
-  size?: string;
-  appearance?: string;
+  appearance: 'interaction-only';
+  'response-field': false;
+  'refresh-expired': 'manual';
   callback: (token: string) => void;
-  'expired-callback'?: () => void;
-  'error-callback'?: () => void;
+  'expired-callback': () => void;
+  'error-callback': () => void;
 };
 
 type TurnstileApi = {
   render: (container: HTMLElement, options: TurnstileOptions) => string;
-  reset: (widgetId?: string) => void;
+  reset: (widgetId: string) => void;
 };
 
 declare global {
@@ -19,68 +20,92 @@ declare global {
   }
 }
 
-const SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+const pendingMessage = 'Die Bot-Prüfung läuft noch. Bitte warten Sie einen Moment.';
+const unavailableMessage = 'Die Bot-Prüfung ist nicht verfügbar. Bitte laden Sie die Seite neu.';
 
-function renderWidgets(): void {
-  const turnstile = window.turnstile;
-  if (!turnstile) return;
-  document.querySelectorAll<HTMLElement>('.cf-turnstile').forEach((widget) => {
-    const form = widget.closest('form');
-    if (!form || widget.dataset.rendered === 'true') return;
-    const input = form.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]');
-    const buttons = Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="submit"]'));
-    const key = widget.dataset.sitekey ?? '';
-    if (!key || !input) return;
+let apiPromise: Promise<TurnstileApi> | undefined;
 
-    buttons.forEach((button) => {
-      button.disabled = true;
-    });
-
-    const reset = (widgetId: string): void => {
-      input.value = '';
-      turnstile.reset(widgetId);
-      buttons.forEach((button) => {
-        button.disabled = true;
-      });
+function loadTurnstile(): Promise<TurnstileApi> {
+  apiPromise ??= new Promise((resolve, reject) => {
+    if (window.turnstile) return resolve(window.turnstile);
+    const timeout = window.setTimeout(reject, 15000);
+    const fail = () => {
+      window.clearTimeout(timeout);
+      reject();
+    };
+    window.onTurnstileLoad = () => {
+      delete window.onTurnstileLoad;
+      const api = window.turnstile;
+      if (!api) return fail();
+      window.clearTimeout(timeout);
+      resolve(api);
     };
 
-    const widgetId = turnstile.render(widget, {
-      sitekey: key,
-      size: 'invisible',
+    const script = document.createElement('script');
+    script.src = SCRIPT_URL;
+    script.async = true;
+    script.addEventListener('error', fail, { once: true });
+    document.head.appendChild(script);
+  });
+  return apiPromise;
+}
+
+function prepareWidget(widget: HTMLElement): void {
+  const form = widget.closest('form');
+  const input = form?.querySelector<HTMLInputElement>('input[data-turnstile-token]');
+  const status = form?.querySelector<HTMLElement>('[data-turnstile-status]');
+  const sitekey = widget.dataset.sitekey;
+  if (!form || !input || !status || !sitekey) return;
+
+  const showStatus = (message: string): void => {
+    status.textContent = message;
+    status.hidden = !message;
+  };
+  let unavailable = false;
+  let reset = () => { input.value = ''; };
+
+  // Auch Absenden per Eingabetaste sowie AJAX-Formulare müssen auf ein Token warten.
+  form.addEventListener('submit', (event) => {
+    if (!input.value) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showStatus(unavailable ? unavailableMessage : pendingMessage);
+      return;
+    }
+    window.setTimeout(() => reset(), 0);
+  }, { capture: true });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) reset();
+  });
+
+  const fail = () => {
+    unavailable = true;
+    input.value = '';
+    showStatus(unavailableMessage);
+  };
+  void loadTurnstile().then((api) => {
+    const id = api.render(widget, {
+      sitekey,
       appearance: 'interaction-only',
+      'response-field': false,
+      'refresh-expired': 'manual',
       callback: (token) => {
         input.value = token;
-        buttons.forEach((button) => {
-          button.disabled = false;
-        });
+        unavailable = false;
+        if (!status.hidden) showStatus('Bot-Prüfung abgeschlossen. Sie können das Formular absenden.');
       },
-      'expired-callback': () => reset(widgetId),
-      'error-callback': () => reset(widgetId),
+      'expired-callback': () => reset(),
+      'error-callback': fail,
     });
-    widget.dataset.rendered = 'true';
-
-    form.addEventListener('submit', () => {
-      // Nach abgeschlossenem Versand zurücksetzen (z. B. bei AJAX-Formularen).
-      window.setTimeout(() => reset(widgetId), 2000);
-    });
-  });
+    reset = () => {
+      input.value = '';
+      showStatus('');
+      api.reset(id);
+    };
+  }).catch(fail);
 }
 
-export function initTurnstile(): void {
-  const widgets = document.querySelectorAll<HTMLElement>('.cf-turnstile');
-  if (widgets.length === 0) return;
-  if (window.turnstile) {
-    renderWidgets();
-    return;
-  }
-  window.onTurnstileLoad = renderWidgets;
-  if (document.querySelector('script[data-turnstile]')) return;
-  const script = document.createElement('script');
-  script.src = SCRIPT_URL;
-  script.async = true;
-  script.defer = true;
-  script.dataset.turnstile = 'true';
-  document.head.appendChild(script);
-}
+document.querySelectorAll<HTMLElement>('.cf-turnstile').forEach(prepareWidget);
 
-initTurnstile();
+export {};

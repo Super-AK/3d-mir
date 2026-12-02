@@ -141,6 +141,10 @@ Auf DEV ist die Kasse zum Testen von Warenkorb, Versand und Bestellungen über
 eine Servereinstellung freigegeben. Die Zahlungsabnahme mit echten Daten erfolgt
 auf PROD.
 
+Die Turnstile-Prüfung gilt auch in der Testkasse. Der Browser wartet vor dem
+Absenden eines geschützten Formulars auf ein gültiges Token. Wenn Turnstile die
+Prüfung ablehnt, enthält das Anwendungsprotokoll die Fehlercodes von Cloudflare.
+
 ## Testdaten zurücksetzen
 
 Unter **Admin → Testdaten** lassen sich Daten in einer separaten Testinstanz mit `NODE_ENV=test`, eigener Datenbank und geschlossenem Shop endgültig löschen:

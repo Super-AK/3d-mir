@@ -15,7 +15,7 @@ export function turnstileConfigured(): boolean {
  */
 export async function verifyTurnstileToken(token: unknown): Promise<boolean> {
   const settings = getTurnstileSettings();
-  if (!turnstileConfigured()) return true;
+  if (!settings.siteKey || !settings.secret) return true;
   if (typeof token !== 'string' || token.length === 0 || token.length > 2048) return false;
 
   const body = new URLSearchParams({ secret: settings.secret, response: token });
@@ -30,9 +30,13 @@ export async function verifyTurnstileToken(token: unknown): Promise<boolean> {
       getLogger().warn({ status: response.status }, 'Turnstile-Prüfung fehlgeschlagen');
       return false;
     }
-    const result = (await response.json()) as { success?: boolean };
+    const result = (await response.json()) as { success?: boolean; 'error-codes'?: unknown };
     if (!result.success) {
-      getLogger().warn({}, 'Turnstile-Token abgelehnt');
+      const codes = result['error-codes'];
+      const errors = Array.isArray(codes)
+        ? codes.filter((code) => typeof code === 'string' && /^[a-z-]{1,60}$/.test(code)).slice(0, 5)
+        : [];
+      getLogger().warn({ errors }, 'Turnstile-Token abgelehnt');
       return false;
     }
     return true;

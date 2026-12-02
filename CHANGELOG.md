@@ -3,6 +3,12 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.106] – 2. Dezember 2026
+
+- **Bot-Prüfung:** Turnstile wird nach dem Laden des Skripts initialisiert.
+  Geschützte Formulare warten auf die Prüfung und senden genau ein Token.
+  Fehler bei der Prüfung werden angezeigt.
+
 ## [1.0.0-rc.105] – 2. Dezember 2026
 
 - **Konten und Admin:** E-Mail-gebundene Kontoeinrichtung, Sitzungswiderruf bei

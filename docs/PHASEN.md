@@ -425,6 +425,12 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.106 – 2. Dezember 2026
+
+Turnstile wird nach dem Laden des Skripts gerendert. Formulare warten auf ein
+Token und verwenden nur ein Tokenfeld. Die Prüfung deckt das Hinzufügen eines
+Artikels zum Warenkorb mit aktivem Turnstile ab.
+
 ## Release 1.0.0-rc.105 – 2. Dezember 2026
 
 Härtung von Registrierung, Admin-Zugriff, Faktura, Checkout und Zahlungen.
