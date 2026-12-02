@@ -11,6 +11,26 @@ import {
  */
 
 type JsonRecord = Record<string, unknown> & { ok?: boolean; error?: string; redirect?: string };
+type RegistrationOptions = Parameters<typeof startRegistration>[0]['optionsJSON'];
+type AuthenticationOptions = Parameters<typeof startAuthentication>[0]['optionsJSON'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isRegistrationOptions(value: JsonRecord): value is JsonRecord & RegistrationOptions {
+  return typeof value.challenge === 'string' &&
+    isRecord(value.rp) && typeof value.rp.name === 'string' &&
+    isRecord(value.user) && typeof value.user.id === 'string' &&
+    typeof value.user.name === 'string' && typeof value.user.displayName === 'string' &&
+    Array.isArray(value.pubKeyCredParams) && value.pubKeyCredParams.every(
+      (param: unknown) => isRecord(param) && param.type === 'public-key' && typeof param.alg === 'number',
+    );
+}
+
+function isAuthenticationOptions(value: JsonRecord): value is JsonRecord & AuthenticationOptions {
+  return typeof value.challenge === 'string';
+}
 
 async function postJson(url: string, body: unknown): Promise<JsonRecord> {
   const response = await fetch(url, {
@@ -21,7 +41,8 @@ async function postJson(url: string, body: unknown): Promise<JsonRecord> {
   });
   let data: JsonRecord = {};
   try {
-    data = (await response.json()) as JsonRecord;
+    const parsed: unknown = await response.json();
+    if (isRecord(parsed)) data = parsed;
   } catch {
     // Fehler unten als allgemeine Meldung behandeln.
   }
@@ -67,9 +88,8 @@ function initRegistration(): void {
     button.disabled = true;
     try {
       const options = await postJson('/admin/passwort/passkey/optionen/', { _csrf: csrf });
-      const response = await startRegistration({
-        optionsJSON: options as Parameters<typeof startRegistration>[0]['optionsJSON'],
-      });
+      if (!isRegistrationOptions(options)) throw new Error('Die Passkey-Registrierung konnte nicht gestartet werden.');
+      const response = await startRegistration({ optionsJSON: options });
       await postJson('/admin/passwort/passkey/registrieren/', {
         _csrf: csrf,
         label: labelInput?.value ?? '',
@@ -97,14 +117,13 @@ function initLogin(): void {
     button.disabled = true;
     try {
       const options = await postJson('/admin/login/passkey/optionen/', {});
-      const response = await startAuthentication({
-        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
-      });
+      if (!isAuthenticationOptions(options)) throw new Error('Die Passkey-Anmeldung konnte nicht gestartet werden.');
+      const response = await startAuthentication({ optionsJSON: options });
       const result = await postJson('/admin/login/passkey/verifizieren/', {
         response,
         weiter: button.dataset.weiter ?? '/admin/',
       });
-      window.location.assign(result.redirect ?? '/admin/');
+      window.location.assign(typeof result.redirect === 'string' ? result.redirect : '/admin/');
     } catch (error) {
       showError(errorBox, friendlyError(error));
       button.disabled = false;

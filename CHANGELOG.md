@@ -3,6 +3,21 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.105] – 2. Dezember 2026
+
+- **Konten und Admin:** E-Mail-gebundene Kontoeinrichtung, Sitzungswiderruf bei
+  Kontosperren, enger gefasste Support-Rechte und CSRF-Prüfungen sowie geschützte CSV-Exporte.
+- **Shop und Faktura:** Serverseitige Shop-Freigabe, korrekte Filter- und Zeitstempel
+  für die Faktura-Synchronisation, befristete Bestelllinks und wiederholsichere Stripe-Zahlungsstarts.
+- **Rechner und Versand:** 3MF-Auswertung in begrenzten Workern, korrigierte
+  Zollanzeige und Prüfung verfügbarer Versandarten für den gesamten Warenkorb.
+- **Newsletter und Betrieb:** Explizite Bestätigung der Anmeldung, Schutz vor
+  Mehrfachversand, aktualisierte Abhängigkeiten und schemaabhängige Update-Rücknahme.
+- **DEV und Abnahme:** Getrennter DEV-Checkout mit eigenen Bestellnummern. Die
+  Admin-Testkasse erlaubt auf PROD einen echten Zahlungstest in einem freigegebenen
+  Browser, während der Shop öffentlich noch geschlossen ist. Der Server-Build
+  enthält die zugehörigen Nunjucks-Vorlagen.
+
 ## [1.0.0-rc.104] – 27. November 2026
 
 ### Hinzugefügt

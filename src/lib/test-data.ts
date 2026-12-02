@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
+import { getPublicationSettings } from './publication-settings.js';
 import { clearVisitorStats } from './visitor-stats.js';
 
 /**
@@ -93,7 +94,14 @@ function quoteFiles(): string[] {
  * Spam-Beobachtungen sowie Besucherstatistiken. Der Vorgang läuft in einer
  * Transaktion; Dateien werden anschließend entfernt.
  */
+export function canResetTestData(): boolean {
+  return config.isTest && getPublicationSettings().shopStatus !== 'AKTIV';
+}
+
 export function resetTestData(): TestDataResetResult {
+  if (!canResetTestData()) {
+    throw new Error('Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
+  }
   const db = getDb();
   const summary = getTestDataSummary();
   const files = quoteFiles();

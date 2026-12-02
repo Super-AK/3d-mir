@@ -1,6 +1,12 @@
 # Vertrags-Anmerkungen (Shop-Agent)
 
-**Stand:** 24. November 2026 · **Vertrag:** `API-VERTRAG.md` (identisch mit `ANWEISUNG-SHOP-AGENT.md`)
+**Vertrag:** `API-VERTRAG.md` (v1.2) · **Schnittstellenbeschreibung:** `openapi.yaml`
+
+Die Einträge A1–A12 halten den damaligen Stand der Integration fest. Seit der
+Einführung der Kundenkonten bezieht die API Stammdaten aus `customers`. Ältere
+Bestellungen ohne Kundenzuordnung bleiben über die aus der E-Mail abgeleitete ID
+erreichbar. Die Dateien `00 API VERTRAG.md` und `01-ANWEISUNG-SHOP-AGENT.md`
+dokumentieren frühere Fassungen.
 
 Nach Abschnitt 11 des Vertrags werden hier Abweichungen und offene Fragen festgehalten.
 Der Projektinhaber entscheidet; nach einer Vertragsaktualisierung werden die Änderungen

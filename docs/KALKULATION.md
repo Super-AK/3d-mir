@@ -17,7 +17,7 @@
 
 | Eingabe | Quelle | Grenzen |
 | --- | --- | --- |
-| Volumen, Oberfläche, Maße | STL/OBJ/3MF-Analyse (`src/lib/mesh.ts`) | max. 50 MB Upload, max. 500.000 Dreiecke |
+| Volumen, Oberfläche, Maße | STL/OBJ/3MF-Analyse (`src/lib/mesh.ts`) | standardmäßig 50 MiB Upload, bis zu 2 Mio. Dreiecke, bei 3MF bis zu 150 MiB entpackte Modelldaten |
 | Skalierung | Formular | 10–400 % |
 | Füllgrad | Formular | 0–100 % (Standard 20 %) |
 | Schichthöhe | Formular | 0,05–0,6 mm (Standard 0,2 mm) |
@@ -25,6 +25,10 @@
 | Material | `materials` | Dichte, Preis pro Gramm, Farben |
 | Drucker | `printers` | Bauraum, Stundensatz, freigegebene Materialien |
 | Nachbearbeitung | `coatings` | Preis pro Teil, prozentualer Aufschlag |
+
+Der Server nimmt gleichzeitig höchstens vier Modell-Uploads in die Verarbeitung
+und führt bis zu zwei Modellanalysen parallel aus. Eine Analyse endet spätestens
+nach 15 Sekunden. Bei Auslastung kann die Anfrage erneut gesendet werden.
 
 ## Formel
 

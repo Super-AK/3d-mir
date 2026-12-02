@@ -6,6 +6,8 @@ import { getDb } from '../db/index.js';
 /** Admin-Anmeldung: Sitzungen liegen serverseitig in SQLite, im Cookie steht nur die ID. */
 export const ADMIN_COOKIE = 'mir3d_admin';
 export const PENDING_ADMIN_COOKIE = 'mir3d_admin_pending';
+const CHECKOUT_PREVIEW_COOKIE = 'mir3d_checkout_preview';
+const CHECKOUT_PREVIEW_TTL_SECONDS = 30 * 60;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const PENDING_TTL_SECONDS = 5 * 60;
 const ARGON_OPTIONS = {
@@ -200,8 +202,32 @@ export function setSessionCookie(reply: FastifyReply, request: FastifyRequest, s
   });
 }
 
+/** Die Testkasse erhält einen eigenen, kurzlebigen Schlüssel ohne Admin-Zugriffsrechte. */
+export function grantCheckoutPreview(reply: FastifyReply, session: AdminSession): void {
+  const token = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAt = Math.floor(Date.now() / 1000) + CHECKOUT_PREVIEW_TTL_SECONDS;
+  db().prepare(`UPDATE sessions SET data = json_set(data, '$.checkoutPreviewHash', ?, '$.checkoutPreviewUntil', ?)
+    WHERE id = ?`).run(hash, expiresAt, session.id);
+  reply.setCookie(CHECKOUT_PREVIEW_COOKIE, token, {
+    path: '/', httpOnly: true, sameSite: 'lax', secure: reply.request.protocol === 'https',
+    maxAge: CHECKOUT_PREVIEW_TTL_SECONDS,
+  });
+}
+
+export function hasCheckoutPreview(request: FastifyRequest): boolean {
+  const token = request.cookies?.[CHECKOUT_PREVIEW_COOKIE];
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return false;
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  return Boolean(db().prepare(`SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE u.role = 'admin' AND s.expires_at > datetime('now') AND json_valid(s.data)
+      AND json_extract(s.data, '$.checkoutPreviewHash') = ?
+      AND json_extract(s.data, '$.checkoutPreviewUntil') > unixepoch()`).get(hash));
+}
+
 export function clearSessionCookie(reply: FastifyReply): void {
   reply.clearCookie(ADMIN_COOKIE, { path: '/admin' });
+  reply.clearCookie(CHECKOUT_PREVIEW_COOKIE, { path: '/' });
 }
 
 export function setPendingCookie(reply: FastifyReply, request: FastifyRequest, sessionId: string): void {
@@ -234,8 +260,9 @@ export function csrfToken(session: AdminSession): string {
 export function verifyCsrfToken(session: AdminSession, token: unknown): boolean {
   const expected = session.data.csrf;
   if (typeof token !== 'string' || !expected) return false;
-  if (token.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected));
+  const actualBytes = Buffer.from(token);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
 }
 
 /** Prüft das versteckte CSRF-Feld gegen das Token der Sitzung. */

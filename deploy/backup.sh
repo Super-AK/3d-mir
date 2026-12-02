@@ -10,12 +10,14 @@
 set -Eeuo pipefail
 
 APP_DIR="${APP_DIR:-$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")}"
-DATA_DIR="${DATA_DIR:-/var/lib/3d-mir}"
-LOG_DIR="${LOG_DIR:-/var/log/3d-mir}"
-DB_PATH="${DB_PATH:-$DATA_DIR/db/3d-mir.sqlite}"
-UPLOAD_DIR="${UPLOAD_DIR:-$DATA_DIR/uploads}"
 ENV_FILE="${ENV_FILE:-/etc/3d-mir/3d-mir.env}"
-SERVICE_USER="${SERVICE_USER:-mir3d}"
+source "$(dirname "${BASH_SOURCE[0]}")/runtime.sh"
+DATA_DIR="${DATA_DIR:-$(env_value DATA_DIR)}"
+DATA_DIR="${DATA_DIR:-/var/lib/3d-mir}"
+DB_PATH="${DB_PATH:-$(env_value DB_PATH)}"
+DB_PATH="${DB_PATH:-$DATA_DIR/db/3d-mir.sqlite}"
+UPLOAD_DIR="${UPLOAD_DIR:-$(env_value UPLOAD_DIR)}"
+UPLOAD_DIR="${UPLOAD_DIR:-$DATA_DIR/uploads}"
 BACKUP_ROOT="${1:-${BACKUP_ROOT:-$DATA_DIR/backups}}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
@@ -25,23 +27,18 @@ die()  { printf '\033[1;31mFehler:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ ${EUID} -eq 0 ]] || die "Bitte mit sudo ausführen (die .env ist nur für root lesbar)."
 
-stamp="$(date +%Y%m%d-%H%M%S)"
+stamp="$(date +%Y%m%d-%H%M%S-%N)"
 name="3d-mir-$stamp"
 work="$(mktemp -d /tmp/3d-mir-backup.XXXXXX)"
-chmod 0755 "$work"
+umask 077
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$BACKUP_ROOT"
 chmod 0700 "$BACKUP_ROOT"
 
 log "Datenbank sichern (WAL-konsistent)"
 if [[ -f "$DB_PATH" ]]; then
-  if command -v sudo >/dev/null && id "$SERVICE_USER" >/dev/null 2>&1; then
-    install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$work/db"
-    sudo -u "$SERVICE_USER" sqlite3 "$DB_PATH" ".backup '$work/db/3d-mir.sqlite'"
-  else
-    mkdir -p "$work/db"
-    sqlite3 "$DB_PATH" ".backup '$work/db/3d-mir.sqlite'"
-  fi
+  mkdir -p "$work/db"
+  sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" ".backup '$work/db/3d-mir.sqlite'"
   sqlite3 "$work/db/3d-mir.sqlite" 'PRAGMA integrity_check;' | grep -qx ok \
     || die "Integritätsprüfung der Sicherung fehlgeschlagen."
 else

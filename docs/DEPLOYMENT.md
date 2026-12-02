@@ -171,6 +171,25 @@ Vorgehen auf dem Produktivserver:
 
 ## Update und Rollback
 
+### DEV und PROD
+
+- **DEV:** `http://192.168.252.14`, Host `www3d-mir`. Nur auf DEV setzt die
+  Dienstumgebung `DEV_CHECKOUT_ENABLED=true`. Der Checkout bleibt bei geschlossenem
+  Shop erreichbar. Bestellungen tragen `DEV-B-…` und liegen in der DEV-Datenbank.
+- **PROD:** `https://www.3d-mir.de`. Die öffentliche Kasse folgt dem Schalter
+  **Shop ist live**. Für die Zahlungsabnahme gibt ein Admin **Testkasse öffnen**
+  im eigenen Browser frei. Die Freigabe gilt 30 Minuten. Die Schaltfläche ändert
+  den Veröffentlichungsstatus des Shops nicht.
+- Der DEV-Branch `codex/dev` und der jeweilige Release-Tag werden nach der
+  Prüfung gepusht. Ein Push auf `main` kann das PROD-Deployment automatisch
+  auslösen und setzt eine PROD-Freigabe voraus.
+- Stripe-Livezahlungen prüft der Betreiber auf PROD. Beim DEV-Checkout fehlen
+  Stripe-Zahlungsarten, solange `PAYMENT_BASE_URL` auf die Produktionsdomain zeigt.
+  DEV-Stripe-Sitzungen verwenden eine DEV-Bestellreferenz statt lokaler numerischer
+  Bestell-IDs. Stripe-Events von PROD werden auf DEV dadurch ignoriert.
+
+### Ablauf auf dem jeweiligen Server
+
 ```bash
 sudo deploy/update.sh           # Backup, optional Git-Pull, Build, Neustart, Health-Check
 sudo deploy/update.sh --no-pull # ohne Git-Pull (z. B. nach manuellem Upload)
@@ -179,12 +198,16 @@ sudo deploy/update.sh --no-pull # ohne Git-Pull (z. B. nach manuellem Upload)
 Ablauf:
 
 1. Backup über `deploy/backup.sh`.
-2. Falls ein Git-Remote konfiguriert ist: `git fetch` und `git merge --ff-only`.
+2. Falls ein Git-Remote konfiguriert ist: `git fetch` und `git merge --ff-only`. Vor einem Git-Update prüft das Skript auf lokale Änderungen an versionierten Dateien.
 3. `npm ci` und `npm run build`.
-4. Neustart von `3d-mir.service` und Health-Check (`/api/health`).
-5. Bei Fehler: Rücksetzen auf den vorherigen Commit bzw. die gesicherten Build-Artefakte, Neustart und erneuter Health-Check.
+4. Neustart von `3d-mir.service` und Health-Check am konfigurierten Backend-Port. Die Antwort muss Datenbank und erwartete Anwendungsversion bestätigen.
+5. Bei Fehler und gleichem SQLite-Migrationsstand stellt das Skript den vorherigen Build wieder her. Ein von diesem Update vorgenommener Git-Wechsel wird dabei ebenfalls rückgängig gemacht. Bei `--no-pull` bleibt der Git-Stand erhalten. Hat sich das Schema geändert oder ist es nicht eindeutig lesbar, bricht das Skript den automatischen Rollback ab. In diesem Fall den alten Code und den dazu passenden Datenstand anhand der Sicherung kontrolliert wiederherstellen.
 
 Migrationen laufen beim Start der Anwendung und sind idempotent.
+
+Der Server-Build enthält seine Nunjucks-Vorlagen in `dist/templates/`.
+Der Dienst lädt diese Vorlagen beim Start. Änderungen an Vorlagen in
+`src/templates/` werden in Produktion mit Build und Neustart wirksam.
 
 ### Produktiv-Update auf einem gemeinsam genutzten Server
 
@@ -340,7 +363,9 @@ Externe Kopie (empfohlen, sobald Storage Box/S3 bestätigt ist – F61): Archiv 
 sudo deploy/restore.sh /var/lib/3d-mir/backups/3d-mir-YYYYmmdd-HHMMSS.tar.gz
 ```
 
-Das Skript sichert zuerst den aktuellen Zustand, stoppt den Dienst, prüft die Datenbank, spielt Datenbank, Uploads, Konfiguration und `.env` ein und startet den Dienst mit Health-Check.
+Das Skript prüft die archivierte SQLite-Datenbank, legt ein Backup des aktuellen Zustands an und stoppt den Dienst. Anschließend spielt es Datenbank, Uploads, Konfiguration und `.env` ein. Der Health-Check verwendet den Port aus der wiederhergestellten Konfiguration und prüft Datenbank und Anwendungsversion.
+
+Vor einem Produktiv-Restore auf einer separaten Instanz den Bestand mit dem vorgesehenen Code prüfen. Dazu zählen `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, der Inhalt von `schema_migrations`, ein Vergleich der Bestellanzahl sowie je ein Test von Anmeldung und Bestellabruf. Wenn vor dem Update auf Migration 027 bereits Passkeys existierten, deren Bestand mit der Sicherung vor der Migration vergleichen. Eingespielte Migrationen werden nicht nachträglich geändert.
 
 ## Betriebsprüfung
 
@@ -372,6 +397,12 @@ Der Installer wurde auf dem vorhandenen Ubuntu-26.04-System als idempotenter Re-
 
 ## Logs und Fehlersuche
 
+Die Anwendung protokolliert Pfade ohne Query-Parameter. Dieselbe Regel gilt
+für die NGINX-Vorlage. Bei bestehenden Installationen muss das Log-Format aus
+der aktualisierten Vorlage beim Ausrollen in den aktiven Vhost übernommen
+werden, damit Bestell- und Bestätigungslinks auch dort vor der Protokollierung
+geschützt sind.
+
 ```bash
 journalctl -u 3d-mir.service -n 100 --no-pager   # Anwendung
 tail -f /var/log/3d-mir/app.log                  # Anwendungslog
@@ -394,7 +425,7 @@ sqlite3 /var/lib/3d-mir/db/3d-mir.sqlite 'PRAGMA integrity_check;'
 
 ## Offene Punkte
 
-- Externes Backup-Ziel festlegen (F61) und Aufbewahrung bestätigen (F62).
+- Restore aus einer Sicherung vom externen Backup-Ziel (F61) in einer separaten Instanz proben. Für die Aufbewahrung gilt F62.
 - Stripe-Live-Schlüssel, Live-Webhook und Live-Test durchführen (F68).
-- Rechtstexte anwaltlich prüfen lassen (F54–F59).
+- Die zu veröffentlichenden Rechtstexte mit den unter F54 und F57 dokumentierten Freigaben abgleichen.
 - Etsy-API-Freigabe abwarten (F79).

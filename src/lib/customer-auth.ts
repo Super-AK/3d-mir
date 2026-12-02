@@ -1,10 +1,14 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
+import { z } from 'zod';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
 import { getLogger } from './logger.js';
 import { sendMail } from './mailer.js';
-import { ensureCustomer, getCustomerByEmail, normalizedEmail, touchCustomer, writeCustomerAudit } from './customers.js';
+import {
+  changeCustomerEmail, customerEmailAvailable, ensureCustomer, getCustomerByEmail, getCustomerById,
+  normalizedEmail, revokeCustomerAccess, touchCustomer, writeCustomerAudit,
+} from './customers.js';
 import { queueWebhook } from './api-webhooks.js';
 
 const ARGON_OPTIONS = {
@@ -66,7 +70,8 @@ async function sendCustomerMail(options: {
   to: string;
 }): Promise<boolean> {
   try {
-    const result = await sendMail(options);
+    // Einrichtungs-, Änderungs- und Reset-Links gehören nur ins Kundenpostfach.
+    const result = await sendMail({ ...options, copyToOperator: false });
     if (!result.delivered && !result.savedTo) {
       getLogger().error({ subject: options.subject }, 'Kunden-E-Mail wurde nicht zugestellt');
       return false;
@@ -114,68 +119,95 @@ export function isStrongPassword(password: string): boolean {
   return password.length >= 10 && !COMMON_PASSWORDS.has(password.toLowerCase());
 }
 
-/** Neutral: verrät nie, ob die Adresse bereits existiert. */
-export async function registerCustomer(email: string, password: string): Promise<{ ok: true }> {
+/** Verschickt einen Einrichtungslink, ohne Anmeldedaten zu ändern. */
+export async function registerCustomer(email: string): Promise<{ ok: true }> {
   const normalized = normalizedEmail(email);
-  if (!isStrongPassword(password)) return { ok: true };
-  const existing = getCustomerByEmail(normalized);
-  const { customer } = existing
-    ? { customer: existing }
-    : ensureCustomer({ email: normalized, isGuest: false });
-  const hash = await argon2.hash(password, ARGON_OPTIONS);
-  getDb()
-    .prepare(
-      `INSERT INTO customer_accounts (customer_id, password_hash, failed_logins, last_login_at)
-       VALUES (?, ?, 0, datetime('now'))
-       ON CONFLICT(customer_id) DO UPDATE SET password_hash = excluded.password_hash, failed_logins = 0`,
-    )
-    .run(customer.id, hash);
-  const token = issueToken(customer.id, 'verify', '', 48 * 60);
+  const pending = getDb().transaction(() => {
+    const { customer } = ensureCustomer({ email: normalized });
+    if (customer.email !== normalized || customer.email_verified_at !== null || customer.status !== 'active') {
+      return null;
+    }
+    return { customerId: customer.id, token: issueToken(customer.id, 'verify', normalized, 48 * 60) };
+  }).immediate();
+  if (!pending) return { ok: true };
+
+  const { customerId, token } = pending;
   const link = `${config.site.baseUrl.replace(/\/$/, '')}/konto/bestaetigen/?token=${token}`;
   await sendCustomerMail({
     to: normalized,
     subject: 'Bitte E-Mail-Adresse bestätigen – 3D-MIR',
-    text: `Bitte bestätigen Sie Ihre E-Mail-Adresse: ${link}\nDer Link ist 48 Stunden gültig.`,
-    html: `<p>Bitte bestätigen Sie Ihre E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Der Link ist 48 Stunden gültig.</p>`,
+    text: `Bestätigen Sie Ihre E-Mail-Adresse und wählen Sie ein Passwort: ${link}\nDer Link ist 48 Stunden gültig.`,
+    html: `<p>Bestätigen Sie Ihre E-Mail-Adresse und wählen Sie ein Passwort:</p><p><a href="${link}">Konto einrichten</a></p><p>Der Link ist 48 Stunden gültig.</p>`,
   });
-  writeCustomerAudit('system', 'customer.register', { id: customer.id });
+  writeCustomerAudit('system', 'customer.register', { id: customerId });
   return { ok: true };
 }
 
-export function verifyEmail(token: string): boolean {
-  const row = consumeToken(token, 'verify');
-  if (!row) return false;
-  let email = '';
-  const customer = getDb().prepare('SELECT email FROM customers WHERE id = ?').get(row.customer_id) as
-    | { email: string }
-    | undefined;
-  email = customer?.email ?? '';
-  touchCustomer(row.customer_id, { email_verified_at: sqlUtc(0) });
-  queueWebhook('customer.updated', row.customer_id);
-  writeCustomerAudit('system', 'customer.email_verified', { id: row.customer_id });
-  return Boolean(email);
+/** Ein Einrichtungslink gilt nur für die Adresse, an die er gesendet wurde. */
+function registrationCustomerId(token: string): string | null {
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const row = getDb().prepare(
+    `SELECT t.customer_id FROM customer_auth_tokens t
+     JOIN customers c ON c.id = t.customer_id
+     WHERE t.token_hash = ? AND t.kind = 'verify' AND t.used_at IS NULL
+       AND t.expires_at > datetime('now') AND t.payload = c.email AND c.email <> ''
+       AND c.email_verified_at IS NULL AND c.status = 'active'`,
+  ).get(hashToken(token)) as { customer_id: string } | undefined;
+  return row?.customer_id ?? null;
+}
+
+export function canCompleteRegistration(token: string): boolean {
+  return registrationCustomerId(token) !== null;
+}
+
+export async function completeRegistration(token: string, password: string): Promise<boolean> {
+  if (!isStrongPassword(password) || !canCompleteRegistration(token)) return false;
+  const hash = await argon2.hash(password, ARGON_OPTIONS);
+  const db = getDb();
+
+  return db.transaction(() => {
+    // Nach dem asynchronen Hashing erneut prüfen, ob der Link noch zum Konto passt.
+    const customerId = registrationCustomerId(token);
+    if (!customerId) return false;
+
+    db.prepare(
+      `INSERT INTO customer_accounts (customer_id, password_hash) VALUES (?, ?)
+       ON CONFLICT(customer_id) DO UPDATE SET password_hash = excluded.password_hash,
+         failed_logins = 0, locked_until = NULL`,
+    ).run(customerId, hash);
+    touchCustomer(customerId, { is_guest: 0, email_verified_at: sqlUtc(0) });
+    db.prepare(
+      `UPDATE customer_auth_tokens SET used_at = datetime('now')
+       WHERE customer_id = ? AND kind IN ('verify', 'reset') AND used_at IS NULL`,
+    ).run(customerId);
+    queueWebhook('customer.updated', customerId);
+    writeCustomerAudit('system', 'customer.email_verified', { id: customerId });
+    return true;
+  }).immediate();
 }
 
 export function confirmEmailChange(token: string): boolean {
-  const row = consumeToken(token, 'email_change');
-  if (!row) return false;
-  let email = '';
-  try {
-    const payload = JSON.parse(row.payload || '{}') as { email?: string };
-    email = normalizedEmail(payload.email ?? '');
-  } catch {
-    return false;
-  }
-  if (!email) return false;
-  touchCustomer(row.customer_id, { email, email_verified_at: sqlUtc(0) });
-  queueWebhook('customer.updated', row.customer_id);
-  writeCustomerAudit('system', 'customer.email_changed', { id: row.customer_id });
-  return true;
+  return getDb().transaction(() => {
+    const row = consumeToken(token, 'email_change');
+    if (!row) return false;
+    let payload: { email?: string; previousEmail?: string };
+    try {
+      payload = JSON.parse(row.payload || '{}') as typeof payload;
+    } catch {
+      return false;
+    }
+    const customer = getCustomerById(row.customer_id);
+    if (customer?.status !== 'active' || customer.email !== payload?.previousEmail || typeof payload?.email !== 'string') return false;
+    if (!changeCustomerEmail(customer.id, payload.email, true)) return false;
+    queueWebhook('customer.updated', customer.id);
+    writeCustomerAudit('system', 'customer.email_changed', { id: customer.id });
+    return true;
+  }).immediate();
 }
 
 export async function loginCustomer(email: string, password: string): Promise<string | null> {
   const customer = getCustomerByEmail(email);
-  if (!customer) return null;
+  if (!customer || customer.status !== 'active') return null;
   const row = getDb().prepare('SELECT * FROM customer_accounts WHERE customer_id = ?').get(customer.id) as
     | AuthRow
     | undefined;
@@ -188,14 +220,16 @@ export async function loginCustomer(email: string, password: string): Promise<st
       .run(failed, failed >= MAX_FAILED ? sqlUtc(LOCK_MINUTES) : null, customer.id);
     return null;
   }
-  getDb()
-    .prepare("UPDATE customer_accounts SET failed_logins = 0, locked_until = NULL, last_login_at = datetime('now') WHERE customer_id = ?")
-    .run(customer.id);
-  const id = crypto.randomBytes(32).toString('hex');
-  getDb()
-    .prepare("INSERT INTO customer_sessions (id, customer_id, data, expires_at) VALUES (?, ?, ?, datetime('now', '+8 hours'))")
-    .run(id, customer.id, JSON.stringify({ csrf: crypto.randomBytes(24).toString('hex') }));
-  return id;
+  return getDb().transaction(() => {
+    const updated = getDb().prepare(`UPDATE customer_accounts
+      SET failed_logins = 0, locked_until = NULL, last_login_at = datetime('now')
+      WHERE customer_id = ? AND password_hash = ?
+        AND (locked_until IS NULL OR locked_until <= datetime('now'))
+        AND EXISTS (SELECT 1 FROM customers WHERE id = customer_id
+          AND status = 'active' AND email = ? AND email_verified_at IS NOT NULL)`)
+      .run(customer.id, row.password_hash, customer.email);
+    return updated.changes ? createCustomerSession(customer.id) : null;
+  }).immediate();
 }
 
 /** Neutral: immer ok, auch wenn das Konto nicht existiert. */
@@ -204,14 +238,14 @@ export async function requestPasswordReset(email: string): Promise<{ ok: true; d
   const account = customer
     ? (getDb().prepare('SELECT * FROM customer_accounts WHERE customer_id = ?').get(customer.id) as AuthRow | undefined)
     : undefined;
-  if (!customer) return { ok: true, delivered: true };
+  if (!customer || customer.status !== 'active') return { ok: true, delivered: true };
   if (!account) {
     // Gastkunde: Mit dem Reset-Link wird gleichzeitig ein Konto eingerichtet.
     getDb()
       .prepare('INSERT INTO customer_accounts (customer_id, password_hash) VALUES (?, ?)')
       .run(customer.id, '');
   }
-  const token = issueToken(customer.id, 'reset', '', 60);
+  const token = issueToken(customer.id, 'reset', customer.email, 60);
   const link = `${config.site.baseUrl.replace(/\/$/, '')}/konto/neu-setzen/?token=${token}`;
   const delivered = await sendCustomerMail({
     to: customer.email,
@@ -224,31 +258,45 @@ export async function requestPasswordReset(email: string): Promise<{ ok: true; d
 
 export async function resetPassword(token: string, password: string): Promise<boolean> {
   if (!isStrongPassword(password)) return false;
-  const row = consumeToken(token, 'reset');
-  if (!row) return false;
+  const pending = getDb().prepare(`SELECT t.customer_id FROM customer_auth_tokens t
+    JOIN customers c ON c.id = t.customer_id
+    WHERE t.token_hash = ? AND t.kind = 'reset' AND t.used_at IS NULL
+      AND t.expires_at > datetime('now') AND t.payload = c.email AND c.email <> '' AND c.status = 'active'`)
+    .get(hashToken(token));
+  if (!pending) return false;
   const hash = await argon2.hash(password, ARGON_OPTIONS);
-  getDb()
-    .prepare('UPDATE customer_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE customer_id = ?')
-    .run(hash, row.customer_id);
-  touchCustomer(row.customer_id, { is_guest: 0, email_verified_at: sqlUtc(0) });
-  getDb().prepare('DELETE FROM customer_sessions WHERE customer_id = ?').run(row.customer_id);
-  writeCustomerAudit('system', 'customer.password_reset', { id: row.customer_id });
-  return true;
+  return getDb().transaction(() => {
+    const row = consumeToken(token, 'reset');
+    if (!row) return false;
+    const customer = getCustomerById(row.customer_id);
+    if (customer?.status !== 'active' || !customer.email || customer.email !== row.payload) return false;
+    getDb().prepare('UPDATE customer_accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE customer_id = ?')
+      .run(hash, row.customer_id);
+    touchCustomer(row.customer_id, { is_guest: 0, email_verified_at: sqlUtc(0) });
+    revokeCustomerAccess(row.customer_id);
+    writeCustomerAudit('system', 'customer.password_reset', { id: row.customer_id });
+    return true;
+  }).immediate();
 }
 
-export async function requestEmailChange(customerId: string, email: string): Promise<{ ok: true }> {
-  const token = issueToken(customerId, 'email_change', JSON.stringify({ email: normalizedEmail(email) }), 60);
+export async function requestEmailChange(customerId: string, email: string): Promise<boolean> {
+  const parsed = z.string().trim().email().max(200).safeParse(email);
+  const customer = getCustomerById(customerId);
+  if (!parsed.success || customer?.status !== 'active') return false;
+  const address = normalizedEmail(parsed.data);
+  if (address === customer.email) return true;
+  if (!customerEmailAvailable(customerId, address)) return false;
+  const token = issueToken(customerId, 'email_change', JSON.stringify({ email: address, previousEmail: customer.email }), 60);
   const link = `${config.site.baseUrl.replace(/\/$/, '')}/konto/bestaetigen/?token=${token}`;
-  await sendCustomerMail({
-    to: normalizedEmail(email),
+  return sendCustomerMail({
+    to: address,
     subject: 'Neue E-Mail-Adresse bestätigen – 3D-MIR',
     text: `Bitte bestätigen Sie die neue E-Mail-Adresse: ${link}`,
     html: `<p>Bitte bestätigen Sie die neue E-Mail-Adresse: <a href="${link}">Bestätigen</a></p>`,
   });
-  return { ok: true };
 }
 
-export function createCustomerSession(customerId: string): string {
+function createCustomerSession(customerId: string): string {
   const id = crypto.randomBytes(32).toString('hex');
   getDb()
     .prepare("INSERT INTO customer_sessions (id, customer_id, data, expires_at) VALUES (?, ?, ?, datetime('now', '+8 hours'))")
@@ -259,7 +307,8 @@ export function createCustomerSession(customerId: string): string {
 export function getCustomerSession(id: string | undefined): CustomerSession | null {
   if (!id) return null;
   const row = getDb()
-    .prepare("SELECT * FROM customer_sessions WHERE id = ? AND expires_at > datetime('now')")
+    .prepare(`SELECT s.* FROM customer_sessions s JOIN customers c ON c.id = s.customer_id
+      WHERE s.id = ? AND s.expires_at > datetime('now') AND c.status = 'active'`)
     .get(id) as { id: string; customer_id: string; data: string; expires_at: string } | undefined;
   if (!row) return null;
   let data: { csrf?: string } = {};
@@ -273,10 +322,6 @@ export function getCustomerSession(id: string | undefined): CustomerSession | nu
 
 export function deleteCustomerSession(id: string): void {
   getDb().prepare('DELETE FROM customer_sessions WHERE id = ?').run(id);
-}
-
-export function deleteAllCustomerSessions(customerId: string): void {
-  getDb().prepare('DELETE FROM customer_sessions WHERE customer_id = ?').run(customerId);
 }
 
 export function customerCsrf(session: CustomerSession): string {

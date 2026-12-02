@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
+import { hasCheckoutPreview } from './auth.js';
 
 /**
  * Veröffentlichungsstatus für Shop, Preise, Versand und Rechtstexte.
@@ -21,6 +23,10 @@ export type PublicationSettings = {
   /** Entwurfshinweis auf den Rechtsseiten. */
   showLegalDraftNotice: boolean;
 };
+
+export function isCheckoutOpen(request: FastifyRequest, publication = getPublicationSettings()): boolean {
+  return config.devCheckoutEnabled || publication.shopStatus === 'AKTIV' || hasCheckoutPreview(request);
+}
 
 const SETTINGS_KEY = 'publication.settings';
 

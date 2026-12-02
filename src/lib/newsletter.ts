@@ -26,19 +26,26 @@ export async function subscribeNewsletter(email: string): Promise<string | null>
   const address = normalized(email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) || address.length > 200) return null;
   const token = crypto.randomBytes(32).toString('hex');
-  getDb()
+  const digest = hash(token);
+  const saved = getDb()
     .prepare(
       `INSERT INTO newsletter_subscriptions (email, token_hash) VALUES (?, ?)
        ON CONFLICT(email) DO UPDATE SET token_hash = excluded.token_hash,
-         consent_at = datetime('now'), confirmed_at = NULL, unsubscribed_at = NULL`,
+         confirmation_used = 0
+       WHERE newsletter_subscriptions.confirmed_at IS NULL
+          OR newsletter_subscriptions.unsubscribed_at IS NOT NULL`,
     )
-    .run(address, hash(token));
+    .run(address, digest);
+  if (!saved.changes) return null;
+  getDb().prepare('INSERT OR IGNORE INTO newsletter_unsubscribe_tokens (token_hash, email) VALUES (?, ?)')
+    .run(digest, address);
   const base = config.site.baseUrl.replace(/\/$/, '');
   const confirm = `${base}/newsletter/bestaetigen/?token=${token}`;
   const unsubscribe = `${base}/newsletter/abmelden/?token=${token}`;
   try {
     const result = await sendMail({
       to: address,
+      copyToOperator: false,
       subject: 'Newsletter bestätigen – 3D-MIR',
       text: `Bitte bestätigen Sie Ihre Anmeldung: ${confirm}\nAbmelden: ${unsubscribe}`,
       html: `<p>Bitte bestätigen Sie Ihre Anmeldung: <a href="${confirm}">Bestätigen</a></p><p>Jederzeit abmelden: <a href="${unsubscribe}">Abmelden</a></p>`,
@@ -56,14 +63,10 @@ export async function subscribeNewsletter(email: string): Promise<string | null>
 }
 
 export function confirmNewsletter(token: string): boolean {
-  const row = getDb()
-    .prepare('SELECT * FROM newsletter_subscriptions WHERE token_hash = ?')
-    .get(hash(token)) as NewsletterRow | undefined;
-  if (!row) return false;
-  getDb()
-    .prepare("UPDATE newsletter_subscriptions SET confirmed_at = datetime('now') WHERE id = ?")
-    .run(row.id);
-  return true;
+  const result = getDb().prepare(`UPDATE newsletter_subscriptions
+    SET confirmed_at = datetime('now'), consent_at = datetime('now'), unsubscribed_at = NULL, confirmation_used = 1
+    WHERE token_hash = ? AND confirmation_used = 0`).run(hash(token));
+  return result.changes === 1;
 }
 
 export function unsubscribeNewsletter(token: string): boolean {
@@ -73,17 +76,17 @@ export function unsubscribeNewsletter(token: string): boolean {
     .get(digest) as NewsletterRow | undefined;
   if (row) {
     getDb()
-      .prepare("UPDATE newsletter_subscriptions SET unsubscribed_at = datetime('now') WHERE id = ?")
+      .prepare("UPDATE newsletter_subscriptions SET unsubscribed_at = datetime('now'), confirmation_used = 1 WHERE id = ?")
       .run(row.id);
     return true;
   }
   // Abmeldelinks aus Kampagnen liegen in einer eigenen Tabelle.
   const campaignLink = getDb()
-    .prepare('SELECT email FROM newsletter_unsubscribe WHERE token_hash = ?')
+    .prepare('SELECT email FROM newsletter_unsubscribe_tokens WHERE token_hash = ?')
     .get(digest) as { email: string } | undefined;
   if (!campaignLink) return false;
   getDb()
-    .prepare("UPDATE newsletter_subscriptions SET unsubscribed_at = datetime('now') WHERE email = ?")
+    .prepare("UPDATE newsletter_subscriptions SET unsubscribed_at = datetime('now'), confirmation_used = 1 WHERE email = ?")
     .run(campaignLink.email);
   return true;
 }

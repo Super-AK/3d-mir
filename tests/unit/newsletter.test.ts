@@ -14,6 +14,7 @@ process.env.SESSION_SECRET = 'newsletter-test-session-secret-32';
 
 const { getDb } = await import('../../src/db/index.js');
 const { migrate } = await import('../../src/db/migrate.js');
+const { createCampaign, sendCampaign } = await import('../../src/lib/newsletter-campaigns.js');
 const {
   confirmNewsletter,
   isNewsletterSubscriber,
@@ -50,7 +51,24 @@ describe('Newsletter', () => {
     expect(isNewsletterSubscriber('kunde2@example.de')).toBe(false);
     expect(confirmNewsletter(token!)).toBe(true);
     expect(isNewsletterSubscriber('kunde2@example.de')).toBe(true);
+    expect(await subscribeNewsletter('kunde2@example.de')).toBeNull();
+    expect(isNewsletterSubscriber('kunde2@example.de')).toBe(true);
     expect(unsubscribeNewsletter(token!)).toBe(true);
+    expect(confirmNewsletter(token!)).toBe(false);
     expect(isNewsletterSubscriber('kunde2@example.de')).toBe(false);
+  });
+
+  it('reserviert pro Kampagne und Empfänger höchstens eine Zustellung', async () => {
+    const token = await subscribeNewsletter('kampagne@example.de');
+    expect(confirmNewsletter(token!)).toBe(true);
+    const id = createCampaign({ subject: 'Test', text: 'Inhalt der Kampagne' });
+    const results = await Promise.all([sendCampaign(id), sendCampaign(id)]);
+    expect(results).toEqual([
+      { recipients: 1, sent: 0, failed: 1 },
+      { recipients: 1, sent: 0, failed: 1 },
+    ]);
+    const count = getDb().prepare('SELECT count(*) AS count FROM newsletter_deliveries WHERE campaign_id = ?')
+      .get(id) as { count: number };
+    expect(count.count).toBe(1);
   });
 });

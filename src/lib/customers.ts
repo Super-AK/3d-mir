@@ -38,7 +38,7 @@ export function getCustomerById(id: string): CustomerRow | undefined {
 }
 
 export function getCustomerByEmail(email: string): CustomerRow | undefined {
-  return getDb().prepare('SELECT * FROM customers WHERE email = ?').get(normalizedEmail(email)) as
+  return getDb().prepare("SELECT * FROM customers WHERE email = ? AND email <> ''").get(normalizedEmail(email)) as
     | CustomerRow
     | undefined;
 }
@@ -59,9 +59,9 @@ export function ensureCustomer(input: CustomerInput): { customer: CustomerRow; c
   const existing = getCustomerByEmail(email);
   if (existing) return { customer: existing, created: false };
 
-  const id = stableCustomerId(email, input.userId ?? null);
-  const byId = getCustomerById(id);
-  if (byId) return { customer: byId, created: false };
+  let id = stableCustomerId(email, input.userId ?? null);
+  // Eine frühere Adresse oder Kundennummer darf einem neuen Konto keine alten Bestellungen zuordnen.
+  while (getCustomerById(id)) id = `cus_${crypto.randomBytes(8).toString('hex')}`;
 
   const number = assignCustomerNumber();
   getDb()
@@ -82,6 +82,30 @@ export function ensureCustomer(input: CustomerInput): { customer: CustomerRow; c
       input.phone ?? '',
     );
   return { customer: getCustomerById(id)!, created: true };
+}
+
+export function customerEmailAvailable(id: string, email: string): boolean {
+  return !getDb().prepare('SELECT 1 FROM customers WHERE email = ? AND id <> ?')
+    .get(normalizedEmail(email), id);
+}
+
+export function revokeCustomerAccess(id: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM customer_sessions WHERE customer_id = ?').run(id);
+  db.prepare('DELETE FROM customer_auth_tokens WHERE customer_id = ?').run(id);
+}
+
+export function changeCustomerEmail(id: string, email: string, verified: boolean): boolean {
+  return getDb().transaction(() => {
+    const address = normalizedEmail(email);
+    if (!address || !customerEmailAvailable(id, address)) return false;
+    touchCustomer(id, {
+      email: address,
+      email_verified_at: verified ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null,
+    });
+    revokeCustomerAccess(id);
+    return true;
+  }).immediate();
 }
 
 /** Jede Änderung erhöht updated_at (Grundlage der API-Synchronisation). */
@@ -113,14 +137,17 @@ export function touchCustomer(id: string, changes: Record<string, unknown> = {})
 export function anonymizeCustomer(id: string): boolean {
   const customer = getCustomerById(id);
   if (!customer) return false;
-  getDb()
-    .prepare(
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare(
       `UPDATE customers SET status = 'anonymized', email = '', first_name = '', last_name = '',
-         company = '', vat_id = '', phone = '', email_verified_at = NULL,
-         updated_at = datetime('now') WHERE id = ?`,
-    )
-    .run(id);
-  getDb().prepare('DELETE FROM customer_addresses WHERE customer_id = ?').run(id);
+         company = '', vat_id = '', phone = '', email_verified_at = NULL, admin_note = '',
+         marketing_consent = 0, marketing_consent_at = NULL, updated_at = datetime('now') WHERE id = ?`,
+    ).run(id);
+    db.prepare('DELETE FROM customer_addresses WHERE customer_id = ?').run(id);
+    db.prepare('DELETE FROM customer_accounts WHERE customer_id = ?').run(id);
+    revokeCustomerAccess(id);
+  }).immediate();
   return true;
 }
 

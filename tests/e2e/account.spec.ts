@@ -53,8 +53,8 @@ test('Kundenkonto: Registrierung und neutrale Meldungen', async ({ page }) => {
 
   await page.goto('/konto/registrieren/');
   await page.fill('input[name="email"]', `e2e-konto-${Date.now()}@example.com`);
-  await page.fill('input[name="password"]', 'EinSicheresPasswort123');
-  await page.getByRole('button', { name: 'Konto anlegen' }).click();
+  await expect(page.locator('input[name="password"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Einrichtungslink anfordern' }).click();
   await expect(page.getByText('Wenn die Adresse registriert werden kann')).toBeVisible();
 
   await page.goto('/konto/anmelden/');

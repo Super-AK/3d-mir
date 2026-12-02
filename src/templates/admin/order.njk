@@ -137,6 +137,13 @@
         <p class="hint">Bei Vorkasse bestätigt dies den Geldeingang. Bei Stripe wird der Status normalerweise automatisch gesetzt.</p>
       {% endif %}
 
+      {% if admin.role == 'admin' and order.public_token %}
+        <form method="post" action="/admin/bestellungen/{{ order.id }}/link-widerrufen/">
+          <input type="hidden" name="_csrf" value="{{ csrf }}">
+          <button class="btn btn-secondary btn-small" type="submit">Öffentlichen Bestelllink widerrufen</button>
+        </form>
+      {% endif %}
+
       <h2 class="mt-2">Statusverlauf</h2>
       {% if history.length > 0 %}
         <ul class="admin-history">

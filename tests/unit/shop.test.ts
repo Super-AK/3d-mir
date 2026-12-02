@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  availableShippingMethods,
   deliveryTimeText,
   formatEuro,
   isPickupShippingMethod,
@@ -25,6 +26,11 @@ const dhl: ShippingMethod = shipping.methods[0]!;
 const pickup: ShippingMethod = shipping.methods[1]!;
 
 describe('Warenkorb-Summen', () => {
+  it('gibt nur gemeinsame aktive Versandarten frei', () => {
+    expect(availableShippingMethods(shipping, [['dhl-paket'], []])).toEqual([dhl]);
+    expect(availableShippingMethods(shipping, [['dhl-paket'], ['abholung']])).toEqual([]);
+    expect(availableShippingMethods({ methods: [{ ...dhl, active: false }, pickup] }, [['dhl-paket']])).toEqual([]);
+  });
   it('summiert Positionen in Cent', () => {
     expect(subtotalCents([{ unitPriceCents: 1100, quantity: 2 }, { unitPriceCents: 499, quantity: 1 }])).toBe(2699);
   });

@@ -20,6 +20,14 @@
     <p>Außerhalb dieser Software vor dem Livegang klären: anwaltliche Prüfung der Rechtstexte sowie die steuerliche Aufbewahrungsfrist. Die LUCID-Registrierung und Systembeteiligung sind bereits erledigt.</p>
   </div>
 
+  {% if admin.role == 'admin' %}
+    <form class="form card" method="post" action="/admin/veroeffentlichung/testkasse/">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <p>Die Testkasse öffnet die Kasse 30 Minuten lang für diesen Browser. Im Stripe-Livemodus erfolgen echte Buchungen.</p>
+      <button class="btn" type="submit">Testkasse öffnen</button>
+    </form>
+  {% endif %}
+
   <form class="form card" method="post" action="/admin/veroeffentlichung/">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
 
@@ -28,7 +36,7 @@
 
       <label class="checkbox">
         <input type="checkbox" name="shopLive" value="1" {% if publication.shopStatus == 'AKTIV' %}checked{% endif %}>
-        <span><strong>Shop ist live</strong> – Hinweis „Der Shop befindet sich im Aufbau …“ auf Shop-, Produkt-, Warenkorb- und Kassenseite ausblenden.</span>
+        <span><strong>Shop ist live</strong> – neue Bestellungen zulassen und den Aufbauhinweis ausblenden.</span>
       </label>
 
       <label class="checkbox">

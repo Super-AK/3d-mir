@@ -15,7 +15,7 @@
   </div>
 
   <div class="alert alert-info" role="status">
-    <p><strong>Format:</strong> UTF-8-Datei mit Semikolon als Trennzeichen und einer Kopfzeile. Am einfachsten über <a href="/admin/produkte/csv/export/">CSV-Export</a> erzeugen, in Excel oder LibreOffice bearbeiten und hier wieder hochladen. Kommas als Dezimalzeichen sind erlaubt.</p>
+    <p><strong>Format:</strong> UTF-8-Datei mit Semikolon als Trennzeichen und einer Kopfzeile. {% if admin.role == 'admin' %}Am einfachsten über <a href="/admin/produkte/csv/export/">CSV-Export</a> erzeugen, in Excel oder LibreOffice bearbeiten und hier wieder hochladen. {% endif %}Kommas als Dezimalzeichen sind erlaubt.</p>
   </div>
 
   <form class="form card admin-panel" method="post" action="/admin/produkte/csv/import/" enctype="multipart/form-data">

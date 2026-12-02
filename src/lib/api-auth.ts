@@ -208,7 +208,7 @@ export function ipAllowed(list: string[], ip: string): boolean {
 }
 
 /** Prüft einen Bearer-Header gegen gespeicherte Hashs, Sperre, Ablauf und IP-Liste. */
-export function resolveApiToken(header: string | undefined, ip: string, forwardedFor?: string): ResolvedApiToken | null {
+export function resolveApiToken(header: string | undefined, ip: string): ResolvedApiToken | null {
   if (!header || !/^Bearer\s+\S+$/i.test(header)) return null;
   const token = header.replace(/^Bearer\s+/i, '').trim();
   const digest = hash(token);
@@ -236,12 +236,7 @@ export function resolveApiToken(header: string | undefined, ip: string, forwarde
     return null;
   }
   const details = info(resolvedRow);
-  // NGINX hängt die echte Client-IP als letztes Element an X-Forwarded-For.
-  // Nur dieser Wert ist als Fallback zulässig – nicht spoofbare frühere Werte.
-  const forwarded = forwardedFor?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? [];
-  const lastForwarded = forwarded[forwarded.length - 1];
-  const candidates = lastForwarded ? [ip, lastForwarded] : [ip];
-  if (!candidates.some((candidate) => ipAllowed(details.ipAllowlist, candidate))) return null;
+  if (!ipAllowed(details.ipAllowlist, ip)) return null;
 
   getDb()
     .prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?")

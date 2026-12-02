@@ -20,9 +20,9 @@
     </div>
   {% endif %}
 
-  {% if shopLive %}
+  {% if not resetAllowed %}
     <div class="alert alert-danger" role="alert">
-      <p><strong>Der Shop ist live.</strong> Testdaten lassen sich nur zurücksetzen, solange der Shop nicht live ist. Deaktivieren Sie zuerst „Shop ist live“ unter <a href="/admin/veroeffentlichung/">Veröffentlichung</a>.</p>
+      <p>Das Zurücksetzen ist nur in einer separaten Testinstanz mit geschlossenem Shop verfügbar.</p>
     </div>
   {% endif %}
 
@@ -42,7 +42,7 @@
       <div><dt>Besucherstatistik-Einträge</dt><dd>{{ summary.visitors }}</dd></div>
     </dl>
 
-    {% if not shopLive %}
+    {% if resetAllowed %}
       <div class="form-actions">
         <a class="btn btn-danger" href="/admin/testdaten/loeschen/">Testdaten zurücksetzen …</a>
       </div>

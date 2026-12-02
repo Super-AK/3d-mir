@@ -112,7 +112,7 @@ Unter **Admin → Veröffentlichung** lassen sich die Hinweise nach fachlicher P
 
 | Schalter | Wirkung |
 | --- | --- |
-| Shop ist live | Entfernt „Der Shop befindet sich im Aufbau …“ auf Shop-, Produkt-, Warenkorb- und Kassenseite. |
+| Shop ist live | Gibt die Kasse für neue Bestellungen frei und blendet den Aufbauhinweis aus. Bestellungen, die bereits angelegt wurden, können weiter bezahlt werden. |
 | Preise und Kalkulation sind bestätigt | Entfernt die Platzhalter-Warnung im Admin unter „Preise“. |
 | Versandkosten und Lieferzeiten sind bestätigt | Entfernt den Hinweis auf `/versand/`. |
 | Entwurfshinweis anzeigen | Steuert den Prüfhinweis auf Impressum, AGB, Datenschutz, Widerruf, Versand und Zahlung. |
@@ -129,9 +129,21 @@ Rechtstexte sollten erst nach rechtlicher Prüfung freigegeben werden. Die TODO-
 
 Die Hinweise auf `/leistungen/` („Bauraum-Angaben sind Richtwerte …“) und der Schätzhinweis im Rechner sind keine Platzhalter, sondern dauerhafte fachliche Hinweise.
 
+### Testkasse
+
+Im Menü **Veröffentlichung** startet **Testkasse öffnen** den normalen Checkout
+für 30 Minuten im selben Browser. Ein Kundenkonto ist für die Gastbestellung
+optional. Die Freigabe ist an die Admin-Sitzung gebunden und endet bei der
+Abmeldung. Bei Stripe im Livemodus entstehen echte Buchungen in der jeweiligen
+Instanz. Die öffentliche Kasse folgt weiterhin dem Schalter **Shop ist live**.
+
+Auf DEV ist die Kasse zum Testen von Warenkorb, Versand und Bestellungen über
+eine Servereinstellung freigegeben. Die Zahlungsabnahme mit echten Daten erfolgt
+auf PROD.
+
 ## Testdaten zurücksetzen
 
-Unter **Admin → Testdaten** lassen sich die Daten aus der Testphase vor dem Livegang endgültig löschen:
+Unter **Admin → Testdaten** lassen sich Daten in einer separaten Testinstanz mit `NODE_ENV=test`, eigener Datenbank und geschlossenem Shop endgültig löschen:
 
 | Bereich | Gelöscht werden |
 | --- | --- |
@@ -148,7 +160,7 @@ Erhalten bleiben Produkte, Preise, Kategorien, Bilder, Stammdaten, Rechtstexte, 
 
 Vor dem endgültigen Löschen zeigt die Anwendung eine Bestätigungsseite mit allen Anzahlen. Zur Bestätigung muss `LÖSCHEN` eingegeben werden.
 
-**Sperre bei aktivem Shop:** Solange unter **Veröffentlichung** der Schalter „Shop ist live“ aktiv ist, verweigert die Anwendung das Zurücksetzen. So können keine echten Bestellungen versehentlich gelöscht werden. Für einen erneuten Testlauf den Shop zuerst offline schalten.
+Die Produktionsinstanz bietet diese Löschaktion auch bei geschlossenem Shop nicht an.
 
 ## Kategorien
 
@@ -403,30 +415,55 @@ Bot-Token und SMTP-Passwort sind Geheimnisse. Sie werden in der SQLite-Datenbank
 
 Kunden werden im Admin unter **Kunden** verwaltet. Die Liste durchsucht Nummer,
 Name, E-Mail und Firma; filterbar nach Status, Gast/Konto und „neu in 30 Tagen".
-Der CSV-Export ist Admins vorbehalten und wird im Audit-Log protokolliert. Die
-Rolle `support` darf alle Admin-Seiten lesen und interne Kundennotizen bearbeiten;
-Export, Statuswechsel, Anonymisierung und Passwort-Reset sind ihr nicht erlaubt. Im
-Kundendetail stehen Stammdaten, Adressen, Bestellungen, Angebotsanfragen, die
-gemeldete Faktura-Zuordnung, der Änderungsverlauf und eine interne Notiz.
-Möglich sind Bearbeiten, Statuswechsel (active/blocked/anonymized),
-Passwort-Reset und Anonymisierung mit Bestätigungseingabe.
+Der Kundenexport ist Admins vorbehalten und wird im Audit-Log protokolliert.
+In der CSV werden Textwerte mit Formeleinleitungen für Tabellenprogramme als
+Text gekennzeichnet. Die Antwort untersagt die Speicherung im Browser-Cache.
+Auch Produktdaten und die API-Konfiguration können nur Admins exportieren.
+Die Rolle `support` darf Admin-Seiten lesen, interne Kundennotizen bearbeiten
+und die eigene Sitzung beenden. Im Kundendetail stehen Stammdaten, Adressen,
+Bestellungen, Angebotsanfragen, die gemeldete Faktura-Zuordnung, der
+Änderungsverlauf und eine interne Notiz. Admins können Stammdaten bearbeiten,
+den Status ändern (active/blocked/anonymized), einen Passwort-Reset auslösen
+und nach Bestätigung anonymisieren.
 
-Das Kundenkonto unter `/konto/` ist optional: Registrierung mit Double-Opt-in,
-Login mit Sperre nach Fehlversuchen, Passwort-Reset, Bestellhistorie,
-Angebotsanfragen, Stammdaten/Adressen, JSON-Export und „Konto löschen"
+Öffentliche Bestelllinks laufen nach 30 Tagen ab. Beim Update erhalten
+bereits ausgestellte Links einmalig 30 Tage Übergangsfrist. Admins können
+einen Link in der Bestelldetailansicht sofort widerrufen.
+
+Das Kundenkonto unter `/konto/` ist optional. Bei der Registrierung fordert der
+Kunde einen Einrichtungslink an und legt erst über diesen Link sein Passwort fest.
+Der Link gilt 48 Stunden. Ausstehende Bestätigungslinks aus dem früheren Ablauf
+müssen neu angefordert werden. Bestehende Konten nutzen bei Bedarf den
+Passwort-Reset. Offene Links zur Adressänderung und zum Passwort-Reset aus der
+früheren Version müssen ebenfalls neu angefordert werden. E-Mails zur
+Kontosicherheit gehen ausschließlich an die betroffene Kundenadresse. Das Konto
+bietet Login mit Sperre nach Fehlversuchen,
+Bestellhistorie, Angebotsanfragen, Stammdaten/Adressen, JSON-Export und „Konto löschen"
 (Anonymisierung wegen Aufbewahrungsfristen). Rechnungslinks werden nur
 eingeloggten, berechtigten Kunden angezeigt; abgelaufene Links melden
 „Link abgelaufen, bitte anfragen". Die Kundennummer `KD9xxxxx` bleibt dabei immer
 erhalten und wird nie wiederverwendet. Eine gemeldete Faktura-Kundennummer
 erscheint in der Kontenübersicht.
 
+Bei Verdacht auf einen unberechtigten Kontozugriff den Kundenstatus im Admin
+auf **blocked** stellen. Dadurch werden Sitzungen und offene Anmeldelinks dieses
+Kontos widerrufen. Den Zeitraum, relevante Audit-Einträge und betroffene
+Bestellungen für die Untersuchung sichern. Nach Bestätigung der Kundenadresse
+das Konto wieder freigeben und einen Passwort-Reset anstoßen.
+
 Der Newsletter hat eine eigene, nicht vorangekreuzte Einwilligung unter
 `/newsletter/` (Double-Opt-in, Abmeldelink in jeder E-Mail) und ist von der
 Konto-Einwilligung `marketing_consent` getrennt. Unter **Admin → Newsletter**
 stehen Empfänger (mit Status), Kampagnen (Betreff, Text, optional HTML),
 Testversand und ein Versandprotokoll bereit. Verschickt wird nur an bestätigte,
-nicht abgemeldete Empfänger; jede Newsletter-Mail enthält einen persönlichen
-Abmeldelink.
+nicht abgemeldete Empfänger. Jede Newsletter-Mail enthält einen persönlichen
+Abmeldelink. Das Öffnen des Bestätigungslinks zeigt zunächst ein Formular.
+Erst die Bestätigung im Formular meldet das Postfach an. Der Versand erfasst
+jeden Empfänger vor dem Mailversand im Protokoll. Ein erneuter Start verschickt
+nur an Empfänger ohne protokollierten Versuch, damit auch bei unklarem
+SMTP-Ergebnis keine ungewollte Wiederholung erfolgt. Eine lokal abgelegte
+`.eml`-Datei zählt als fehlgeschlagene SMTP-Zustellung. Vor erneutem Versand nach
+einem unklaren Ergebnis den ursprünglichen Zustellstatus beim Mailserver prüfen.
 
 ## API & Schnittstellen
 
@@ -449,8 +486,10 @@ verwaltet. Der Shop gibt die Daten frei, die Faktura-App holt sie per HTTPS ab
   Modelldatei); Artikel (nur aktiv, nur mit SKU, bestimmte Kategorien) sowie
   frei definierte Zusatzfelder in `order.meta` und `items[].attributes`.
   Nicht freigegebene Felder werden weggelassen, nicht mit `null` gefüllt.
-  Ein einmal ausgelieferter Status wird weiterhin geliefert, damit Stornierungen
-  nicht verloren gehen.
+  Bereits ausgelieferte Bestellungen bleiben bei einem Statuswechsel im Abruf,
+  sofern die übrigen Freigaben weiterhin gelten. Diese Freigaben gelten auch
+  für Einzelabrufe und Rückmeldungen. Kundenänderungen werden anhand des
+  Änderungszeitpunkts des Stammdatensatzes und der freigegebenen Bestellungen synchronisiert.
 - **Rückmeldung:** Rechnungsnummer, -datum, Lieferschein und Link können per
   `PATCH /orders/{id}/invoice` übernommen werden. Der Link wird nur angezeigt,
   wenn die entsprechende Option aktiv ist; er muss gegen öffentliches Erraten

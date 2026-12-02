@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { config } from '../../config.js';
 import { getDb } from '../../db/index.js';
 import { queueWebhook } from '../api-webhooks.js';
@@ -18,6 +19,7 @@ import {
 } from './stripe.js';
 
 const db = () => getDb();
+export const DEV_ORDER_PREFIX = 'DEV-';
 
 export type PaymentOrder = {
   id: number;
@@ -111,7 +113,8 @@ export function getPaymentOrderByNumber(orderNumber: string): PaymentOrder | nul
 export function getPaymentOrderByAccess(orderNumber: string, token: string): PaymentOrder | null {
   if (!/^[a-f0-9]{32}$/.test(token)) return null;
   const row = db()
-    .prepare('SELECT * FROM orders WHERE order_number = ? AND public_token = ?')
+    .prepare(`SELECT * FROM orders WHERE order_number = ? AND public_token = ?
+      AND COALESCE(public_token_expires_at, datetime(created_at, '+30 days')) > datetime('now')`)
     .get(orderNumber, token) as PaymentOrder | undefined;
   return row ?? null;
 }
@@ -207,12 +210,41 @@ function recordPaymentAttempt(
     .run(orderId, provider, providerPaymentId, status, amountCents);
 }
 
+type StripeAttempt = { idempotency_key: string; expires_at: number; session_id: string; failed: number };
+
+function stripeAttempt(orderId: number): StripeAttempt | undefined {
+  return db().prepare('SELECT * FROM stripe_checkout_attempts WHERE order_id = ?')
+    .get(orderId) as StripeAttempt | undefined;
+}
+
+function reserveStripeAttempt(orderId: number, previousSession?: string): StripeAttempt | null {
+  return db().transaction(() => {
+    const order = getPaymentOrderById(orderId);
+    if (!order || order.status === 'storniert' || order.stock_released_at ||
+      ['bezahlt', 'erstattet'].includes(order.payment_status)) return null;
+    const attempt = stripeAttempt(orderId);
+    if (attempt && (!previousSession || attempt.session_id !== previousSession)) return attempt;
+
+    const key = randomUUID();
+    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60;
+    db().prepare(`INSERT INTO stripe_checkout_attempts (order_id, idempotency_key, expires_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET idempotency_key = excluded.idempotency_key,
+        expires_at = excluded.expires_at, session_id = '', failed = 0`).run(orderId, key, expiresAt);
+    return { idempotency_key: key, expires_at: expiresAt, session_id: '', failed: 0 };
+  }).immediate();
+}
+
 /** Startet die Zahlung für eine bereits gespeicherte Bestellung. */
 export async function createPaymentForOrder(order: PaymentOrder): Promise<PaymentInitResult> {
   const method = findPaymentMethod(order.payment_method);
   if (!method) throw new Error('Die gewählte Zahlungsart ist nicht mehr verfügbar.');
   if (method.provider === 'manual') {
     return { redirectUrl: null, reference: order.order_number };
+  }
+  const devOrder = order.order_number.startsWith(DEV_ORDER_PREFIX);
+  if (config.devCheckoutEnabled && !devOrder) {
+    throw new Error('Bitte legen Sie für den DEV-Zahlungstest eine neue Bestellung an.');
   }
 
   if (!isStripeConfigured()) {
@@ -222,35 +254,57 @@ export async function createPaymentForOrder(order: PaymentOrder): Promise<Paymen
     throw new Error('Für diese Zahlungsart ist keine Stripe-Methode hinterlegt.');
   }
 
+  let attempt = reserveStripeAttempt(order.id);
+  while (attempt?.session_id) {
+    const session = await retrieveCheckoutSession(attempt.session_id);
+    if (session.status === 'open' && session.url) {
+      return { redirectUrl: session.url, reference: session.id };
+    }
+    if (session.payment_status === 'paid') {
+      await reconcileCheckoutSession(session, order.id);
+      return { redirectUrl: null, reference: session.id };
+    }
+    if (session.status !== 'expired' && !attempt.failed) {
+      return { redirectUrl: null, reference: session.id };
+    }
+    attempt = reserveStripeAttempt(order.id, session.id);
+  }
+  if (!attempt) return { redirectUrl: null, reference: order.order_number };
+
+  const key = attempt.idempotency_key;
   const successUrl = `${config.payment.baseUrl}/bestellung/danke/?nummer=${encodeURIComponent(order.order_number)}&token=${order.public_token}`;
   const cancelUrl = `${config.payment.baseUrl}/bestellung/zahlung/?nummer=${encodeURIComponent(order.order_number)}&token=${order.public_token}`;
 
   const session = await createCheckoutSession({
-    orderId: order.id,
+    // Ein älterer Webhook auf PROD könnte eine numerische DEV-ID derselben PROD-Bestellung zuordnen.
+    orderId: devOrder ? null : order.id,
     orderNumber: order.order_number,
-    publicToken: order.public_token,
     paymentMethodId: method.id,
     stripeMethod: method.stripeMethod,
     customerEmail: order.email,
     lineItems: buildLineItems(order),
     successUrl,
     cancelUrl,
+    idempotencyKey: key,
+    expiresAt: attempt.expires_at,
   });
 
-  db()
-    .prepare(
-      `UPDATE orders
-          SET payment_status = CASE WHEN payment_status = 'bezahlt' THEN payment_status ELSE 'in_bearbeitung' END,
-              payment_provider = 'stripe',
-              payment_reference = ?,
-              updated_at = datetime('now')
-        WHERE id = ?`,
-    )
-    .run(session.id, order.id);
-  recordPaymentAttempt(order.id, 'stripe', session.id, 'offen', order.total_cents);
+  const bound = db().transaction(() => {
+    const current = stripeAttempt(order.id);
+    if (!current || current.failed || current.idempotency_key !== key || (current.session_id && current.session_id !== session.id)) {
+      return false;
+    }
+    db().prepare('UPDATE stripe_checkout_attempts SET session_id = ? WHERE order_id = ?').run(session.id, order.id);
+    const updated = db().prepare(`UPDATE orders SET payment_status = 'in_bearbeitung', payment_provider = 'stripe',
+        payment_reference = ?, updated_at = datetime('now')
+      WHERE id = ? AND status <> 'storniert' AND stock_released_at IS NULL
+        AND payment_status IN ('offen', 'in_bearbeitung', 'fehlgeschlagen')`).run(session.id, order.id);
+    if (!updated.changes) return false;
+    recordPaymentAttempt(order.id, 'stripe', session.id, 'in_bearbeitung', order.total_cents);
+    return true;
+  }).immediate();
 
-  if (!session.url) throw new Error('Stripe hat keine Zahlungs-URL geliefert.');
-  return { redirectUrl: session.url, reference: session.id };
+  return { redirectUrl: bound ? session.url ?? null : null, reference: session.id };
 }
 
 /** Markiert eine Bestellung als bezahlt und schreibt die Status-Historie. */
@@ -427,19 +481,36 @@ function amountMatches(order: PaymentOrder, session: StripeCheckoutSession): boo
 function applyCheckoutSession(
   session: StripeCheckoutSession,
   eventType: string,
+  expectedOrderId?: number,
 ): PaymentChange {
   const order = resolveOrderFromSession(session);
   if (!order) {
     getLogger().warn({ sessionId: session.id, eventType }, 'Stripe-Session ohne passende Bestellung');
     return { changed: false, orderId: null };
   }
+  if (expectedOrderId !== undefined && order.id !== expectedOrderId) {
+    return { changed: false, orderId: null };
+  }
+  const attempt = stripeAttempt(order.id);
+  const matchesAttempt = attempt && (attempt.session_id === session.id ||
+    (!attempt.session_id && attempt.idempotency_key && attempt.idempotency_key === session.metadata?.checkout_attempt));
+  if (!matchesAttempt) {
+    getLogger().warn({ order: order.order_number, sessionId: session.id, eventType },
+      'Stripe-Ereignis gehört nicht zum aktuellen Zahlungsversuch');
+    return { changed: false, orderId: order.id };
+  }
+  if (['bezahlt', 'erstattet'].includes(order.payment_status)) return { changed: false, orderId: order.id };
+  db().prepare('UPDATE stripe_checkout_attempts SET session_id = ? WHERE order_id = ?').run(session.id, order.id);
 
   if (eventType === 'checkout.session.completed' && session.payment_status !== 'paid') {
+    if (attempt.failed || order.status === 'storniert') return { changed: false, orderId: order.id };
     markOrderInProgress(order.id, 'stripe', session.id);
     return { changed: true, orderId: order.id };
   }
 
   if (eventType === 'checkout.session.async_payment_failed' || eventType === 'checkout.session.expired') {
+    db().prepare('UPDATE stripe_checkout_attempts SET failed = 1 WHERE order_id = ?').run(order.id);
+    if (order.status === 'storniert') return { changed: false, orderId: order.id };
     markOrderPaymentFailed(
       order.id,
       'stripe',
@@ -484,6 +555,10 @@ function applyCheckoutSession(
 /** Verarbeitet ein Stripe-Webhook-Ereignis genau einmal. */
 export async function applyStripeEvent(event: StripeEvent): Promise<PaymentChange> {
   const sessionLike = event.data.object as unknown as StripeCheckoutSession;
+  const reference = sessionLike.client_reference_id || sessionLike.metadata?.order_number;
+  if (config.devCheckoutEnabled && !reference?.startsWith(DEV_ORDER_PREFIX)) {
+    return { changed: false, orderId: null };
+  }
   const supported = new Set([
     'checkout.session.completed',
     'checkout.session.async_payment_succeeded',
@@ -530,10 +605,17 @@ export async function applyStripeEvent(event: StripeEvent): Promise<PaymentChang
 }
 
 /** Prüft eine Checkout-Session nach der Rückleitung (Fallback zum Webhook). */
-export async function reconcileStripeSession(sessionId: string): Promise<PaymentChange> {
+export async function reconcileStripeSession(sessionId: string, expectedOrderId: number): Promise<PaymentChange> {
   const session = await retrieveCheckoutSession(sessionId);
+  return reconcileCheckoutSession(session, expectedOrderId);
+}
+
+async function reconcileCheckoutSession(session: StripeCheckoutSession, expectedOrderId: number): Promise<PaymentChange> {
+  const apply = (eventType: string) => db().transaction(
+    () => applyCheckoutSession(session, eventType, expectedOrderId),
+  ).immediate();
   if (session.payment_status === 'paid') {
-    const change = applyCheckoutSession(session, 'checkout.session.completed');
+    const change = apply('checkout.session.completed');
     if (change.changed && change.orderId) {
       const order = getPaymentOrderById(change.orderId);
       if (order && order.payment_status === 'bezahlt') await sendPaymentConfirmed(order);
@@ -541,10 +623,10 @@ export async function reconcileStripeSession(sessionId: string): Promise<Payment
     return change;
   }
   if (session.status === 'complete') {
-    return applyCheckoutSession(session, 'checkout.session.completed');
+    return apply('checkout.session.completed');
   }
   if (session.status === 'expired') {
-    return applyCheckoutSession(session, 'checkout.session.expired');
+    return apply('checkout.session.expired');
   }
   return { changed: false, orderId: null };
 }

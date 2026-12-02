@@ -15,6 +15,7 @@ export type MailOptions = {
   text: string;
   html?: string;
   replyTo?: string;
+  copyToOperator?: boolean;
 };
 
 type TransportState = {
@@ -71,7 +72,8 @@ export async function sendMail(options: MailOptions): Promise<{ delivered: boole
   const to = options.to ?? smtp.to;
   // Kunden-E-Mails können optional als Kopie an das Betreiber-Postfach gehen.
   const bcc =
-    settings.copyCustomerMails && smtp.to && to.trim().toLowerCase() !== smtp.to.trim().toLowerCase()
+    options.copyToOperator !== false && settings.copyCustomerMails && smtp.to &&
+      to.trim().toLowerCase() !== smtp.to.trim().toLowerCase()
       ? smtp.to
       : undefined;
   const { transporter, usingStream } = getTransporter(smtp);

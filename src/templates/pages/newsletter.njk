@@ -20,6 +20,11 @@
     {% if mode == 'message' %}
       <div class="card"><p>{{ message }}</p></div>
       <p><a href="/">Zur Startseite</a></p>
+    {% elif mode == 'confirm' %}
+      <form class="form card" method="post" action="/newsletter/bestaetigen/">
+        <input type="hidden" name="token" value="{{ token }}">
+        <div class="form-actions"><button class="btn" type="submit">Newsletter-Anmeldung bestätigen</button></div>
+      </form>
     {% else %}
       <form class="form" method="post" action="/newsletter/">
         <div class="card">

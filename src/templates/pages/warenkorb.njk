@@ -70,12 +70,18 @@
           {% endif %}
           <p class="summary-total"><span>Gesamt</span><strong>{{ subtotalCents | price }}</strong></p>
           <p class="text-muted"><small>{{ site.business.vatNote }}</small></p>
-          <a class="btn btn-block" href="/kasse/">Zur Kasse</a>
+          {% if checkoutOpen %}
+            <a class="btn btn-block" href="/kasse/">Zur Kasse</a>
+          {% endif %}
           <a class="btn btn-secondary btn-block" href="/shop/">Weiter einkaufen</a>
         </aside>
       </div>
 
-      {% if publication.shopStatus == 'PLATZHALTER' %}
+      {% if devCheckoutEnabled %}
+        <div class="alert alert-warning mt-2" role="status"><p>DEV-Kasse. Bestellungen werden in der DEV-Datenbank gespeichert.</p></div>
+      {% elif checkoutPreview %}
+        <div class="alert alert-warning mt-2" role="status"><p>Testkasse. Im Stripe-Livemodus erfolgen echte Buchungen.</p></div>
+      {% elif publication.shopStatus == 'PLATZHALTER' %}
         <div class="alert alert-warning mt-2" role="status">
           <p><strong>Hinweis:</strong> {{ shopConfig.notice }}</p>
         </div>

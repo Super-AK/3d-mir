@@ -4,11 +4,15 @@
 #   __APP_DIR__ Projektverzeichnis (z. B. /var/www/3d-mir.de)
 # TLS wird nach der DNS-Umstellung mit `certbot --nginx` ergänzt.
 
+log_format mir3d___PORT__ '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
+                        '$status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 80;
     listen [::]:80;
 
     server_name __DOMAIN__ www.__DOMAIN__;
+    access_log /var/log/nginx/3d-mir-access.log mir3d___PORT__;
 
     root __APP_DIR__/public;
     index index.html;

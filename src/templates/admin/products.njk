@@ -14,8 +14,10 @@
       <a class="btn btn-secondary btn-small" href="/admin/produkte/import/">Importieren</a>
       <a class="btn btn-secondary btn-small" href="/admin/produkte/csv/import/">CSV-Import</a>
       <a class="btn btn-secondary btn-small" href="/admin/produkte/etsy/">Aus Etsy importieren</a>
-      <a class="btn btn-secondary btn-small" href="/admin/produkte/export/">Exportieren</a>
-      <a class="btn btn-secondary btn-small" href="/admin/produkte/csv/export/">CSV-Export</a>
+      {% if admin.role == 'admin' %}
+        <a class="btn btn-secondary btn-small" href="/admin/produkte/export/">Exportieren</a>
+        <a class="btn btn-secondary btn-small" href="/admin/produkte/csv/export/">CSV-Export</a>
+      {% endif %}
     </div>
   </div>
 
@@ -100,7 +102,9 @@
                       <input type="hidden" name="_csrf" value="{{ csrf }}">
                       <button class="admin-icon-btn" type="submit" data-tooltip="Kopieren" aria-label="Produkt {{ product.name }} kopieren">{{ icon('copy') }}</button>
                     </form>
-                    <a class="admin-icon-btn" href="/admin/produkte/{{ product.id }}/export/" data-tooltip="Export" aria-label="Produkt {{ product.name }} exportieren">{{ icon('download') }}</a>
+                    {% if admin.role == 'admin' %}
+                      <a class="admin-icon-btn" href="/admin/produkte/{{ product.id }}/export/" data-tooltip="Export" aria-label="Produkt {{ product.name }} exportieren">{{ icon('download') }}</a>
+                    {% endif %}
                     <a class="admin-icon-btn admin-icon-btn--danger" href="/admin/produkte/{{ product.id }}/loeschen/" data-tooltip="Löschen" aria-label="Produkt {{ product.name }} löschen">{{ icon('trash') }}</a>
                   </div>
                 </td>

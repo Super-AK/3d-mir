@@ -42,20 +42,29 @@ export type StripeEvent = {
 };
 
 export type CreateCheckoutSessionInput = {
-  orderId: number;
+  orderId: number | null;
   orderNumber: string;
-  publicToken: string;
   paymentMethodId: string;
   stripeMethod: string;
   customerEmail: string;
   lineItems: StripeLineItem[];
   successUrl: string;
   cancelUrl: string;
+  idempotencyKey: string;
+  expiresAt: number;
 };
 
 /** Sind die für Checkout und Webhook nötigen Stripe-Geheimnisse gesetzt? */
 export function isStripeConfigured(): boolean {
-  return Boolean(config.stripe.secretKey && config.stripe.webhookSecret);
+  return Boolean(config.stripe.secretKey && config.stripe.webhookSecret && hasDevPaymentReturn());
+}
+
+function hasDevPaymentReturn(): boolean {
+  if (!config.devCheckoutEnabled) return true;
+  if (!URL.canParse(config.payment.baseUrl)) return false;
+  const devUrl = new URL(config.payment.baseUrl);
+  const productionHost = new URL(config.site.baseUrl).hostname.replace(/^www\./, '');
+  return ['http:', 'https:'].includes(devUrl.protocol) && devUrl.hostname.replace(/^www\./, '') !== productionHost;
 }
 
 export type StripeKeyKind =
@@ -128,9 +137,10 @@ export function getStripeDiagnostics(): StripeDiagnostics {
   } else if (!webhookLooksValid) {
     issues.push('STRIPE_WEBHOOK_SECRET beginnt nicht mit whsec_.');
   }
+  if (!hasDevPaymentReturn()) issues.push('PAYMENT_BASE_URL muss für Stripe auf die DEV-Instanz zeigen.');
 
   return {
-    configured: Boolean(key && webhook),
+    configured: isStripeConfigured(),
     keyPresent: key.length > 0,
     ...inspected,
     configuredMode: config.stripe.mode,
@@ -234,15 +244,17 @@ export async function createCheckoutSession(input: CreateCheckoutSessionInput): 
   params.set('client_reference_id', input.orderNumber);
   params.set('success_url', appendSessionPlaceholder(input.successUrl));
   params.set('cancel_url', input.cancelUrl);
-  params.set('expires_at', String(Math.floor(Date.now() / 1000) + 60 * 60));
+  params.set('expires_at', String(input.expiresAt));
   // Seit Stripe API 2026-09-30 ist payment_method_types nicht mehr beschreibbar.
   // allowed_payment_method_types filtert die vom Dashboard freigegebenen Methoden.
   params.set('allowed_payment_method_types[0]', input.stripeMethod);
-  params.set('metadata[order_id]', String(input.orderId));
+  if (input.orderId !== null) {
+    params.set('metadata[order_id]', String(input.orderId));
+    params.set('payment_intent_data[metadata][order_id]', String(input.orderId));
+  }
   params.set('metadata[order_number]', input.orderNumber);
-  params.set('metadata[public_token]', input.publicToken);
   params.set('metadata[payment_method]', input.paymentMethodId);
-  params.set('payment_intent_data[metadata][order_id]', String(input.orderId));
+  params.set('metadata[checkout_attempt]', input.idempotencyKey);
   params.set('payment_intent_data[metadata][order_number]', input.orderNumber);
 
   input.lineItems.forEach((item, index) => {
@@ -257,7 +269,10 @@ export async function createCheckoutSession(input: CreateCheckoutSessionInput): 
   const body = params.toString().replace('STRIPE_SESSION_PLACEHOLDER', '{CHECKOUT_SESSION_ID}');
   return stripeRequest<StripeCheckoutSession>('/v1/checkout/sessions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Idempotency-Key': input.idempotencyKey,
+    },
     body,
   });
 }

@@ -22,7 +22,8 @@ declare global {
 const SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
 function renderWidgets(): void {
-  if (!window.turnstile) return;
+  const turnstile = window.turnstile;
+  if (!turnstile) return;
   document.querySelectorAll<HTMLElement>('.cf-turnstile').forEach((widget) => {
     const form = widget.closest('form');
     if (!form || widget.dataset.rendered === 'true') return;
@@ -37,13 +38,13 @@ function renderWidgets(): void {
 
     const reset = (widgetId: string): void => {
       input.value = '';
-      window.turnstile?.reset(widgetId);
+      turnstile.reset(widgetId);
       buttons.forEach((button) => {
         button.disabled = true;
       });
     };
 
-    const widgetId = window.turnstile.render(widget, {
+    const widgetId = turnstile.render(widget, {
       sitekey: key,
       size: 'invisible',
       appearance: 'interaction-only',

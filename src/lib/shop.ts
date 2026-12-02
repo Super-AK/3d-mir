@@ -4,6 +4,16 @@ export type OrderLine = { unitPriceCents: number; quantity: number };
 
 export type ShippingMethod = PricingConfig['shipping']['methods'][number];
 
+/** Nur aktive Versandarten, die zu allen eingeschränkten Warenkorbpositionen passen. */
+export function availableShippingMethods(
+  shipping: Pick<PricingConfig['shipping'], 'methods'>,
+  restrictions: string[][],
+): ShippingMethod[] {
+  return shipping.methods.filter((method) =>
+    method.active !== false && restrictions.every((ids) => ids.length === 0 || ids.includes(method.id)),
+  );
+}
+
 /** Zwischensumme aller Positionen in Cent. */
 export function subtotalCents(lines: OrderLine[]): number {
   return lines.reduce((sum, line) => sum + Math.max(0, line.unitPriceCents) * Math.max(0, line.quantity), 0);

@@ -166,10 +166,9 @@ export function stringifyCsv(rows: (string | number | null | undefined)[][]): st
 }
 
 /** Textzellen gegen CSV-Injektion schützen (Excel/ LibreOffice). */
-function safeText(value: string): string {
+export function safeCsvText(value: string): string {
   if (value.startsWith("'")) return value; // nicht bei jedem Export erneut ergänzen
-  const trimmed = value.trimStart();
-  return /^[=+@\t\r]/.test(trimmed) || /^-\D/.test(trimmed) ? `'${value}` : value;
+  return /^[\t\r\n]/.test(value) || /^[=+@-]/.test(value.trimStart()) ? `'${value}` : value;
 }
 
 function money(cents: number): string {
@@ -187,30 +186,30 @@ function booleanText(value: boolean): string {
 /** Wandelt ein Produkt in eine CSV-Zeile um. */
 export function productCsvRow(product: CsvProductInput): string[] {
   return [
-    safeText(product.sku),
-    safeText(product.slug),
-    safeText(product.name),
-    safeText(product.categorySlugs.join('|')),
-    safeText(product.shortDescription),
-    safeText(product.description),
+    safeCsvText(product.sku),
+    safeCsvText(product.slug),
+    safeCsvText(product.name),
+    safeCsvText(product.categorySlugs.join('|')),
+    safeCsvText(product.shortDescription),
+    safeCsvText(product.description),
     money(product.priceFromCents),
     product.priceToCents == null ? '' : money(product.priceToCents),
-    safeText(product.material),
-    safeText(product.deliveryNote),
+    safeCsvText(product.material),
+    safeCsvText(product.deliveryNote),
     product.weightG == null ? '' : decimal(product.weightG),
-    safeText(product.dimensions),
+    safeCsvText(product.dimensions),
     product.stock == null ? '' : String(product.stock),
     String(product.sortOrder),
     booleanText(product.active),
     product.variants
-      .map((variant) => `${safeText(variant.label)}|${money(variant.priceCents)}|${variant.stock ?? ''}`)
+      .map((variant) => `${safeCsvText(variant.label)}|${money(variant.priceCents)}|${variant.stock ?? ''}`)
       .join('||'),
-    safeText(product.colorOptions.join('|')),
+    safeCsvText(product.colorOptions.join('|')),
     booleanText(product.personalizationEnabled),
-    safeText(product.personalizationHint),
+    safeCsvText(product.personalizationHint),
     money(product.personalizationPriceCents),
-    safeText(product.shippingMethodIds.join('|')),
-    safeText(product.shippingOptionIds.join('|')),
+    safeCsvText(product.shippingMethodIds.join('|')),
+    safeCsvText(product.shippingOptionIds.join('|')),
   ];
 }
 

@@ -13,7 +13,7 @@ Diese Liste wird gesammelt gepflegt. Bitte alle Punkte auf einmal beantworten; E
 | ✅ Erledigt | umgesetzt und geprüft; Datum und Nachweis sind angegeben |
 | 🟢 Später | wichtig, aber nicht für den Start erforderlich |
 
-**Kurzstand:** Version 1.0.0-rc.1: Zahlung, Benachrichtigungen, Kontakt-Spam-Schutz, Kategorien, Etsy-Import, Veröffentlichungsschalter, Setup-Menü und Installationsanleitung sind technisch umgesetzt. Preise, Kalkulation, Versandkosten und Lieferzeiten sind bestätigt. Offen sind vor allem Rechtstexte, Zugangsdaten (Bank, SMTP, Telegram, Stripe live), die Bestätigung der Länder-Allowlist, die Etsy-API-Freigabe und DNS/TLS.
+**Kurzstand:** Die aktuelle Paketversion steht in `package.json`. Preise, Kalkulation, Versandkosten und Lieferzeiten sind bestätigt. Die Freigabe der Rechtstexte ist unter F54 und F57 festgehalten. Für den Shop-Livegang stehen die Freigabe im Admin (F67) und Stripe-Live (F68) aus. Das externe Backup ist laut Betreiber eingerichtet (F61). Ein Restore aus diesem externen Bestand ist separat zu prüfen.
 
 ---
 
@@ -158,7 +158,7 @@ E-Mails können über SMTP versendet werden. Die Einrichtung ist sowohl im Admin
 | F56 | ✅ Erledigt | **Entschieden:** Die Abschnitte zu Google Analytics/AdSense wurden entfernt. Die neue Seite setzt kein Tracking ein.<br>*(13.11.2026)* |
 | F57 | ✅ Erledigt | **Geprüft:** AGB zu Vertragsschluss, Preisen, Versand, Zahlung, Widerruf, Eigentumsvorbehalt, Gewährleistung, 3D-Druck, Datenschutz und Streitbeilegung anwaltlich freigegeben.<br>*(15.11.2026)* |
 | F58 | ✅ Erledigt | **Umgesetzt:** Widerrufsbelehrung enthält den Ausschluss für Sonderanfertigungen; Muster-Widerrufsformular als PDF unter `/widerruf/formular.pdf`. Die rechtliche Gesamtprüfung bleibt F54.<br>*(14.11.2026)* |
-| F59 | ✅ Erledigt | **Umgesetzt:** Modelldateien aus Angebotsanfragen werden nach 90 Tagen automatisch gelöscht (`3d-mir-cleanup.timer`); Anfrage- und Kontaktdaten bleiben erhalten. Datenschutzerklärung und Technik stimmen überein.<br>*(15.11.2026)* |
+| F59 | ✅ Erledigt | **Umgesetzt:** Modelldateien aus Angebotsanfragen werden nach 90 Tagen automatisch gelöscht (`3d-mir-cleanup.timer`). Für Anfrage- und Kontaktdaten gilt die 24-Monats-Frist aus F62. |
 | F60 | 🟡 In Arbeit | **Empfehlung:** Kein Consent-Banner nötig, solange nur technisch notwendige Cookies und keine externen Skripte/Tracker eingesetzt werden. Bitte rechtlich bestätigen. |
 
 ## 11. Betrieb 🟢
@@ -198,7 +198,7 @@ Kontaktanfragen werden mit Länderprüfung, signiertem Zeit-Token, Honeypot, Rat
 
 1. **Zahlung live schalten:** F68 (Stripe-Live-Schlüssel, Live-Webhook, Live-Test); Bankverbindung ist auf Prod hinterlegt.
 2. **Benachrichtigungen prüfen:** Test-E-Mail und Test-Telegram im Admin senden; über die Kopieoption (F24) entscheiden.
-3. **Betrieb absichern:** F61 (externes Backup-Ziel) und F62 (Aufbewahrung); Monitoring, 2FA/Passkeys und die 90-Tage-Löschung sind umgesetzt.
+3. **Wiederherstellung prüfen** anhand einer Sicherung vom externen Backup-Ziel (F61) in einer separaten Instanz. Die Aufbewahrungsfristen stehen unter F62.
 4. **Abnahme:** Test auf frischer VM anhand `docs/INSTALLATION.md`, danach `deploy/verify.sh` und Live-Testbestellung.
 5. **Shop live schalten:** F67 im Admin unter „Veröffentlichung“; Rechtstexte sind freigegeben.
 

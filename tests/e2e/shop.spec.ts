@@ -24,6 +24,7 @@ test('Shop: Produkt in den Warenkorb legen und bestellen', async ({ page }) => {
   await expect(page.locator('.cart-item')).toContainText('Recycling-Box');
   await expect(page.locator('[data-cart-count]')).toHaveText('1');
 
+  test.skip(!await page.getByRole('link', { name: 'Zur Kasse' }).count(), 'Der Shop ist für Bestellungen geschlossen.');
   await page.getByRole('link', { name: 'Zur Kasse' }).click();
   await expect(page).toHaveURL(/\/kasse\/$/);
   await expect(page.locator('button[type="submit"]')).toHaveText('zahlungspflichtig bestellen');
@@ -58,14 +59,18 @@ test('Shop: Produkt in den Warenkorb legen und bestellen', async ({ page }) => {
   await page.check('input[name="consent"]');
   await page.getByRole('button', { name: 'zahlungspflichtig bestellen' }).click();
 
-  await expect(page).toHaveURL(/\/bestellung\/danke\/\?nummer=B-\d{4}-[A-Z2-9]{5}&token=[a-f0-9]{32}$/);
+  await expect(page).toHaveURL(/\/bestellung\/danke\/\?nummer=(?:DEV-)?B-\d{4}-[A-Z2-9]{5}&token=[a-f0-9]{32}$/);
   await expect(page.locator('h1')).toContainText('Vielen Dank');
   await expect(page.locator('.summary-total')).toContainText('€');
   expect(errors).toEqual([]);
 });
 
-test('Kasse ohne Artikel leitet zum Warenkorb', async ({ page }) => {
+test('Kasse ohne Artikel leitet zum Warenkorb oder meldet den geschlossenen Shop', async ({ page }) => {
   const response = await page.goto('/kasse/');
+  if (response?.status() === 503) {
+    await expect(page.getByText('Der Shop ist für neue Bestellungen noch nicht freigegeben.')).toBeVisible();
+    return;
+  }
   expect(response?.status()).toBe(200);
   await expect(page).toHaveURL(/\/warenkorb\/$/);
   await expect(page.locator('h1')).toHaveText('Warenkorb');

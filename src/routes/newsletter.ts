@@ -37,7 +37,13 @@ export async function newsletterRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/newsletter/bestaetigen/', async (request, reply) => {
-    const ok = confirmNewsletter(tokenFrom(request.query));
+    render(reply, 'pages/newsletter.njk', { mode: 'confirm', token: tokenFrom(request.query) });
+  });
+
+  app.post('/newsletter/bestaetigen/', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (request, reply) => {
+    if (!isSameOrigin(request)) return reply.code(403).send();
+    const token = tokenFrom(request.body);
+    const ok = /^[a-f0-9]{64}$/.test(token) && confirmNewsletter(token);
     render(reply, 'pages/newsletter.njk', {
       mode: 'message',
       message: ok

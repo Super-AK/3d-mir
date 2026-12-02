@@ -69,18 +69,9 @@ export function createCampaign(input: { subject: string; text: string; html?: st
 }
 
 function unsubscribeLink(email: string): string {
-  const existing = getDb()
-    .prepare('SELECT token_hash FROM newsletter_unsubscribe WHERE email = ?')
-    .get(email) as { token_hash: string } | undefined;
-  let token = '';
-  if (existing) {
-    // Bestehender Datensatz: neuer Token, damit der Link nicht mehrfach benutzt wird.
-    token = crypto.randomBytes(32).toString('hex');
-    getDb().prepare('UPDATE newsletter_unsubscribe SET token_hash = ? WHERE email = ?').run(hash(token), email);
-  } else {
-    token = crypto.randomBytes(32).toString('hex');
-    getDb().prepare('INSERT INTO newsletter_unsubscribe (email, token_hash) VALUES (?, ?)').run(email, hash(token));
-  }
+  const token = crypto.createHmac('sha256', config.sessionSecret).update(`newsletter:abmeldung:${email}`).digest('hex');
+  getDb().prepare('INSERT OR IGNORE INTO newsletter_unsubscribe_tokens (email, token_hash) VALUES (?, ?)')
+    .run(email, hash(token));
   return `${config.site.baseUrl.replace(/\/$/, '')}/newsletter/abmelden/?token=${token}`;
 }
 
@@ -89,8 +80,10 @@ async function deliver(email: string, subject: string, text: string, html: strin
   const textBody = `${text}\n\n---\nNewsletter abmelden: ${link}`;
   const htmlBody = html ? `${html}<p><a href="${link}">Newsletter abmelden</a></p>` : undefined;
   try {
-    const result = await sendMail({ to: email, subject, text: textBody, html: htmlBody });
-    if (!result.delivered && !result.savedTo) return 'nicht zugestellt';
+    const result = await sendMail({ to: email, subject, text: textBody, html: htmlBody, copyToOperator: false });
+    if (!result.delivered) {
+      return result.savedTo ? 'Nur lokal gespeichert. Keine Zustellung per SMTP.' : 'nicht zugestellt';
+    }
     return 'zugestellt';
   } catch (error) {
     return error instanceof Error ? error.message.slice(0, 500) : 'unbekannter Fehler';
@@ -107,22 +100,29 @@ export async function sendCampaign(id: number): Promise<{ recipients: number; se
     .prepare('SELECT email FROM newsletter_subscriptions WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL ORDER BY id ASC')
     .all() as Array<{ email: string }>;
 
-  let sent = 0;
-  let failed = 0;
+  const db = getDb();
+  const claim = db.prepare(`INSERT INTO newsletter_deliveries (campaign_id, email_hash, status)
+    SELECT ?, ?, 'sending'
+    WHERE EXISTS (SELECT 1 FROM newsletter_subscriptions WHERE email = ?
+      AND confirmed_at IS NOT NULL AND unsubscribed_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM newsletter_deliveries WHERE campaign_id = ? AND email_hash = ?)`);
+  const complete = db.prepare('UPDATE newsletter_deliveries SET status = ?, error = ? WHERE id = ?');
   for (const subscriber of subscribers) {
+    const emailHash = hash(subscriber.email);
+    const delivery = claim.run(id, emailHash, subscriber.email, id, emailHash);
+    if (!delivery.changes) continue;
     const status = await deliver(subscriber.email, campaign.subject, campaign.text_body, campaign.html_body);
-    getDb()
-      .prepare('INSERT INTO newsletter_deliveries (campaign_id, email_hash, status, error) VALUES (?, ?, ?, ?)')
-      .run(id, hash(subscriber.email), status === 'zugestellt' ? 'delivered' : 'failed', status === 'zugestellt' ? '' : status);
-    if (status === 'zugestellt') sent += 1;
-    else failed += 1;
+    complete.run(status === 'zugestellt' ? 'delivered' : 'failed', status === 'zugestellt' ? '' : status, delivery.lastInsertRowid);
   }
 
-  getDb()
-    .prepare("UPDATE newsletter_campaigns SET recipients = ?, status = ?, sent_at = datetime('now') WHERE id = ?")
-    .run(subscribers.length, failed > 0 && sent === 0 ? 'failed' : 'sent', id);
+  const { sent, failed } = db.prepare(`SELECT COUNT(CASE WHEN delivered = 1 THEN 1 END) AS sent,
+      COUNT(CASE WHEN delivered = 0 THEN 1 END) AS failed
+    FROM (SELECT max(status = 'delivered') AS delivered FROM newsletter_deliveries
+      WHERE campaign_id = ? GROUP BY email_hash)`).get(id) as { sent: number; failed: number };
+  db.prepare("UPDATE newsletter_campaigns SET recipients = ?, status = ?, sent_at = datetime('now') WHERE id = ?")
+    .run(sent + failed, failed > 0 ? 'failed' : 'sent', id);
   getLogger().info({ campaign: id, recipients: subscribers.length, sent, failed }, 'Newsletter-Kampagne versendet');
-  return { recipients: subscribers.length, sent, failed };
+  return { recipients: sent + failed, sent, failed };
 }
 
 export async function sendTestMail(email: string, subject: string, text: string, html?: string): Promise<boolean> {

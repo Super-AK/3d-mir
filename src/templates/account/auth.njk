@@ -9,6 +9,7 @@
       {% elif mode == 'login' %}Anmelden
       {% elif mode == 'forgot' %}Passwort vergessen
       {% elif mode == 'reset' %}Passwort neu setzen
+      {% elif mode == 'activate' %}Konto einrichten
       {% else %}Mein Konto{% endif %}
     </h1>
     <p class="account-auth-lead">Bestellungen, Rechnungen und Ihre Daten an einem Ort.</p>
@@ -22,11 +23,8 @@
             <label class="field">E-Mail-Adresse
               <input type="email" name="email" required maxlength="200" autocomplete="email">
             </label>
-            <label class="field">Passwort (mindestens 10 Zeichen)
-              <input type="password" name="password" required minlength="10" maxlength="200" autocomplete="new-password">
-            </label>
-            <p class="text-muted">Wir senden einen Bestätigungslink. Die Adresse wird erst nach Bestätigung freigeschaltet.</p>
-            <div class="form-actions"><button class="btn" type="submit">Konto anlegen</button></div>
+            <p class="text-muted">Wir senden Ihnen einen Link, über den Sie Ihr Passwort festlegen können.</p>
+            <div class="form-actions"><button class="btn" type="submit">Einrichtungslink anfordern</button></div>
           </section>
         {% include "partials/turnstile.njk" %}
         </form>
@@ -55,8 +53,8 @@
           </section>
         {% include "partials/turnstile.njk" %}
         </form>
-      {% elif mode == 'reset' %}
-        <form class="form" method="post" action="/konto/neu-setzen/">
+      {% elif mode == 'reset' or mode == 'activate' %}
+        <form class="form" method="post" action="{% if mode == 'activate' %}/konto/bestaetigen/{% else %}/konto/neu-setzen/{% endif %}">
           <section class="card account-auth-card">
             <input type="hidden" name="token" value="{{ token }}">
             <label class="field">Neues Passwort (mindestens 10 Zeichen)
@@ -67,7 +65,7 @@
         {% include "partials/turnstile.njk" %}
         </form>
       {% else %}
-        <p class="account-auth-links"><a href="/konto/anmelden/">Zur Anmeldung</a></p>
+        <p class="account-auth-links"><a href="/konto/anmelden/">Zur Anmeldung</a>{% if currentPath == '/konto/bestaetigen/' %} · <a href="/konto/registrieren/">Einrichtungslink anfordern</a>{% endif %}</p>
       {% endif %}
   </main>
 {% endblock %}

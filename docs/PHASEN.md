@@ -425,6 +425,14 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.105 – 2. Dezember 2026
+
+Härtung von Registrierung, Admin-Zugriff, Faktura, Checkout und Zahlungen.
+DEV-Bestellungen haben eigene Bestellnummern. Die PROD-Testkasse ermöglicht
+einen zeitlich begrenzten privaten Test mit den konfigurierten Live-Zahlungsarten.
+Build und Vorlagen werden gemeinsam geladen. Die neuen Migrationen, Backup und
+Wiederherstellung wurden mit einer separaten SQLite-Datenbank geprüft.
+
 ## Release 1.0.0-rc.104 – 27. November 2026
 
 Rückgängig/Wiederholen in den Markdown-Werkzeugleisten der Produkttexte.

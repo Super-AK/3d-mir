@@ -30,6 +30,7 @@ const {
   normalizeIp,
 } = await import('../../src/lib/api-auth.js');
 const { apiOrderStatus, customerExternalId, toIso } = await import('../../src/lib/api-mapper.js');
+const { ensureCustomer, touchCustomer } = await import('../../src/lib/customers.js');
 const {
   deliverPendingWebhooks,
   generateWebhookSecret,
@@ -94,10 +95,10 @@ describe('API v1 – Tokens', () => {
     expect(resolveApiToken(`Bearer ${created.token}`, '203.0.113.10')).toBeNull();
   });
 
-  it('nutzt nur die letzte X-Forwarded-For-IP als Fallback', () => {
+  it('prüft die vom Server ermittelte Client-IP anhand der Allowlist', () => {
     const created = createApiToken({ name: 'Proxy', scopes: ['orders:read'], ipAllowlist: ['203.0.113.10'] });
-    expect(resolveApiToken(`Bearer ${created.token}`, '127.0.0.1', '198.51.100.9, 203.0.113.10')).not.toBeNull();
-    expect(resolveApiToken(`Bearer ${created.token}`, '127.0.0.1', '203.0.113.10, 198.51.100.9')).toBeNull();
+    expect(resolveApiToken(`Bearer ${created.token}`, '203.0.113.10')).not.toBeNull();
+    expect(resolveApiToken(`Bearer ${created.token}`, '127.0.0.1')).toBeNull();
   });
 
   it('hält den alten Token nach der Rotation übergangsweise gültig', () => {
@@ -296,6 +297,56 @@ describe('API v1 – HTTP-Endpunkte', () => {
     expect((order.json() as { shipping: { tracking_number: string } }).shipping.tracking_number).toBe('TEST-TRACK-1');
     const audits = getDb().prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action = 'api.status.update'").get() as { count: number };
     expect(audits.count).toBe(1);
+  });
+
+  it('wendet Bestellfreigaben auf Liste, Detail und Rückmeldungen an', async () => {
+    const headers = { authorization: `Bearer ${token}` };
+    const defaults = getApiSettings();
+    try {
+      saveApiSettings({ ...defaults, includeGuests: false });
+      for (const [method, url, payload] of [
+        ['GET', '/api/v1/orders/1', undefined],
+        ['GET', `/api/v1/customers/${customerExternalId('test@example.de', null)}`, undefined],
+        ['PATCH', '/api/v1/orders/1/status', { status: 'paid' }],
+        ['PATCH', '/api/v1/orders/1/invoice', { invoice_number: 'RE-1', invoice_date: '2026-11-24' }],
+      ] as const) {
+        expect((await app.inject({ method, url, payload, headers })).statusCode).toBe(404);
+      }
+      const orders = await app.inject({ method: 'GET', url: '/api/v1/orders', headers });
+      expect(orders.json().data).toEqual([]);
+    } finally {
+      saveApiSettings(defaults);
+    }
+  });
+
+  it('paginiert gleichzeitige Änderungen und liefert aktualisierte Kundenstammdaten', async () => {
+    const headers = { authorization: `Bearer ${token}` };
+    const db = getDb();
+    const { customer } = ensureCustomer({ email: 'sync@example.de', isGuest: false });
+    const insertOrder = db.prepare(`INSERT INTO orders
+      (order_number, email, status, first_name, last_name, street, zip, city, country,
+       payment_method, shipping_method, customer_id, created_at, updated_at)
+      VALUES (?, ?, 'neu', 'Erika', 'Beispiel', 'Testweg', '75328', 'Schömberg', 'DE',
+       'Test', 'Test', ?, '2000-11-23 09:00:00', '2000-11-23 09:00:00')`);
+    const first = String(insertOrder.run('MUSTER-201', customer.email, customer.id).lastInsertRowid);
+    const second = String(insertOrder.run('MUSTER-202', 'altkunde@example.de', null).lastInsertRowid);
+    try {
+      const page = await app.inject({ method: 'GET', url: '/api/v1/orders?limit=1', headers });
+      expect(page.json().data[0].id).toBe(first);
+      const next = await app.inject({
+        method: 'GET', url: `/api/v1/orders?limit=1&cursor=${page.json().next_cursor}`, headers,
+      });
+      expect(next.json().data[0].id).toBe(second);
+
+      touchCustomer(customer.id, { email: 'sync-neu@example.de' });
+      const list = await app.inject({ method: 'GET', url: '/api/v1/customers?updated_since=2000-11-24T00:00:00Z', headers });
+      expect(list.json().data).toContainEqual(expect.objectContaining({ id: customer.id, email: 'sync-neu@example.de' }));
+      const details = await app.inject({ method: 'GET', url: `/api/v1/customers/${customer.id}`, headers });
+      expect(details.json()).toMatchObject({ id: customer.id, email: 'sync-neu@example.de' });
+    } finally {
+      db.prepare('DELETE FROM orders WHERE id IN (?, ?)').run(first, second);
+      db.prepare('DELETE FROM customers WHERE id = ?').run(customer.id);
+    }
   });
 
   it('meldet Wartungsmodus und Not-Aus als 503', async () => {

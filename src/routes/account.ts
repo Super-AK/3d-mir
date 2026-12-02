@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { render } from '../lib/render.js';
 import { cleanText, isSameOrigin } from '../lib/http.js';
-import { getCustomerById, normalizedEmail, anonymizeCustomer, touchCustomer } from '../lib/customers.js';
+import { getCustomerById, anonymizeCustomer, touchCustomer } from '../lib/customers.js';
 import {
+  canCompleteRegistration,
+  completeRegistration,
   confirmEmailChange,
-  createCustomerSession,
   customerCsrf,
   deleteCustomerSession,
   getCustomerSession,
@@ -16,7 +17,6 @@ import {
   requestEmailChange,
   requestPasswordReset,
   resetPassword,
-  verifyEmail,
   verifyCustomerCsrf,
   type CustomerSession,
 } from '../lib/customer-auth.js';
@@ -26,8 +26,7 @@ import { recordBotEvent } from '../lib/bot-events.js';
 export const CUSTOMER_COOKIE = 'mir3d_kunde';
 
 const registerSchema = z.object({
-  email: z.string().email().max(200),
-  password: z.string().min(10).max(200),
+  email: z.string().trim().email().max(200),
 });
 const loginSchema = z.object({ email: z.string().email().max(200), password: z.string().max(200) });
 const resetSchema = z.object({
@@ -58,16 +57,17 @@ function authContext(request: FastifyRequest, session: CustomerSession, extra: R
   };
 }
 
-/** Prüft, dass die Bestellung wirklich zum eingeloggten Kunden gehört (IDOR). */
-function ownOrder(request: FastifyRequest, reply: FastifyReply, id: number, session: CustomerSession) {
-  const order = getDb().prepare('SELECT * FROM orders WHERE id = ?').get(id) as
-    | { id: number; customer_id: string | null; email: string }
-    | undefined;
+// Nur Altbestellungen ohne feste Zuordnung werden über die E-Mail aufgelöst.
+const ownedOrder = '(customer_id = ? OR (customer_id IS NULL AND lower(trim(email)) = ?))';
+
+function ownOrder(reply: FastifyReply, id: number, session: CustomerSession) {
   const customer = getCustomerById(session.customerId);
-  const belongs = Boolean(
-    order && customer && (order.customer_id === session.customerId || normalizedEmail(order.email) === customer.email),
-  );
-  if (!belongs) {
+  const order = customer && Number.isSafeInteger(id) && id > 0
+    ? getDb().prepare(`SELECT * FROM orders WHERE id = ? AND ${ownedOrder}`).get(id, customer.id, customer.email) as
+    | { id: number; customer_id: string | null; email: string }
+    | undefined
+    : undefined;
+  if (!order) {
     reply.code(404);
     render(reply, 'pages/error.njk', { statusCode: 404, title: 'Nicht gefunden', message: 'Diese Bestellung gehört nicht zu Ihrem Konto.' });
     return null;
@@ -91,15 +91,15 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       return;
     }
     const parsed = registerSchema.safeParse(request.body);
-    if (!parsed.success || !isStrongPassword(parsed.data.password)) {
+    if (!parsed.success) {
       render(reply, 'account/auth.njk', {
         mode: 'register',
-        error: 'Bitte eine gültige E-Mail-Adresse und ein Passwort mit mindestens 10 Zeichen eingeben.',
+        error: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
         currentPath: '/konto/registrieren/',
       });
       return;
     }
-    await registerCustomer(parsed.data.email, parsed.data.password);
+    await registerCustomer(parsed.data.email);
     render(reply, 'account/auth.njk', {
       mode: 'message',
       message: 'Wenn die Adresse registriert werden kann, haben wir eine Bestätigungs-E-Mail versendet.',
@@ -108,13 +108,39 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/konto/bestaetigen/', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const token = typeof request.query === 'object' && request.query && 'token' in request.query
       ? String((request.query as { token?: unknown }).token ?? '')
       : '';
-    const ok = token ? verifyEmail(token) || confirmEmailChange(token) : false;
+    if (canCompleteRegistration(token)) {
+      return render(reply, 'account/auth.njk', { mode: 'activate', token, currentPath: '/konto/bestaetigen/' });
+    }
+    const ok = token ? confirmEmailChange(token) : false;
     render(reply, 'account/auth.njk', {
       mode: 'message',
-      message: ok ? 'E-Mail-Adresse bestätigt. Sie können sich jetzt anmelden.' : 'Der Link ist ungültig oder abgelaufen.',
+      message: ok ? 'E-Mail-Adresse bestätigt. Sie können sich jetzt anmelden.' : 'Der Link ist ungültig oder abgelaufen. Bei Bedarf können Sie einen neuen Einrichtungslink anfordern.',
+      currentPath: '/konto/bestaetigen/',
+    });
+  });
+
+  app.post('/konto/bestaetigen/', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!isSameOrigin(request)) return reply.code(403).send();
+    const body = bodyObjectSafe(request.body);
+    const token = typeof body.token === 'string' ? body.token : '';
+    const parsed = resetSchema.safeParse(body);
+    if ((!parsed.success || !isStrongPassword(parsed.data.password)) && canCompleteRegistration(token)) {
+      return render(reply, 'account/auth.njk', {
+        mode: 'activate',
+        token,
+        error: 'Bitte wählen Sie ein sicheres Passwort mit mindestens 10 Zeichen.',
+        currentPath: '/konto/bestaetigen/',
+      });
+    }
+    const ok = parsed.success && !(await botDetected(request)) && (await completeRegistration(token, parsed.data.password));
+    render(reply, 'account/auth.njk', {
+      mode: 'message',
+      message: ok ? 'Konto eingerichtet. Sie können sich jetzt anmelden.' : 'Das Konto konnte nicht eingerichtet werden. Bitte öffnen Sie den Einrichtungslink erneut oder fordern Sie einen neuen an.',
       currentPath: '/konto/bestaetigen/',
     });
   });
@@ -145,7 +171,11 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     const raw = request.cookies[CUSTOMER_COOKIE];
     if (raw) {
       const result = request.unsignCookie(raw);
-      if (result.valid) deleteCustomerSession(result.value);
+      const session = result.valid ? getCustomerSession(result.value) : null;
+      if (session) {
+        if (!verifyCustomerCsrf(session, bodyObjectSafe(request.body)._csrf)) return reply.code(403).send();
+        deleteCustomerSession(session.id);
+      }
     }
     reply.clearCookie(CUSTOMER_COOKIE, { path: '/konto' });
     return reply.redirect('/konto/anmelden/', 303);
@@ -209,10 +239,10 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   app.get('/konto/', async (request, reply) => {
     const session = request.customerSession!;
     const customer = getCustomerById(session.customerId)!;
-    const orders = getDb().prepare('SELECT * FROM orders WHERE customer_id = ? OR lower(email) = ? ORDER BY id DESC LIMIT 20').all(customer.id, customer.email) as Record<string, unknown>[];
+    const orders = getDb().prepare(`SELECT * FROM orders WHERE ${ownedOrder} ORDER BY id DESC LIMIT 20`).all(customer.id, customer.email) as Record<string, unknown>[];
     const stats = {
-      totalOrders: (getDb().prepare('SELECT COUNT(*) AS count FROM orders WHERE customer_id = ? OR lower(email) = ?').get(customer.id, customer.email) as { count: number }).count,
-      openOrders: (getDb().prepare("SELECT COUNT(*) AS count FROM orders WHERE (customer_id = ? OR lower(email) = ?) AND status IN ('neu', 'bezahlt', 'in_druck')").get(customer.id, customer.email) as { count: number }).count,
+      totalOrders: (getDb().prepare(`SELECT COUNT(*) AS count FROM orders WHERE ${ownedOrder}`).get(customer.id, customer.email) as { count: number }).count,
+      openOrders: (getDb().prepare(`SELECT COUNT(*) AS count FROM orders WHERE ${ownedOrder} AND status IN ('neu', 'bezahlt', 'in_druck')`).get(customer.id, customer.email) as { count: number }).count,
       quotes: (getDb().prepare('SELECT COUNT(*) AS count FROM quote_requests WHERE lower(email) = ?').get(customer.email) as { count: number }).count,
     };
     render(reply, 'account/index.njk', authContext(request, session, { orders, stats }));
@@ -221,14 +251,14 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   app.get('/konto/bestellungen/', async (request, reply) => {
     const session = request.customerSession!;
     const customer = getCustomerById(session.customerId)!;
-    const orders = getDb().prepare('SELECT * FROM orders WHERE customer_id = ? OR lower(email) = ? ORDER BY id DESC').all(customer.id, customer.email) as Record<string, unknown>[];
+    const orders = getDb().prepare(`SELECT * FROM orders WHERE ${ownedOrder} ORDER BY id DESC`).all(customer.id, customer.email) as Record<string, unknown>[];
     render(reply, 'account/orders.njk', authContext(request, session, { orders }));
   });
 
   app.get<{ Params: { id: string } }>('/konto/rechnung/:id/', async (request, reply) => {
     const session = request.customerSession!;
-    const id = Number.parseInt(request.params.id, 10);
-    const order = Number.isInteger(id) ? ownOrder(request, reply, id, session) : null;
+    const id = /^\d+$/.test(request.params.id) ? Number(request.params.id) : Number.NaN;
+    const order = ownOrder(reply, id, session);
     if (!order || reply.sent) return;
     const stored = order as unknown as { invoice_url: string; invoice_date: string; invoice_updated_at: string | null; invoice_expires_at: string | null };
     const expires = stored.invoice_expires_at
@@ -268,7 +298,9 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       phone: cleanText(body.phone, 100),
       marketing_consent: body.marketingConsent === '1' ? 1 : 0,
     });
-    if (typeof body.newEmail === 'string' && body.newEmail.includes('@')) requestEmailChange(session.customerId, body.newEmail);
+    if (typeof body.newEmail === 'string' && body.newEmail.trim() && !await requestEmailChange(session.customerId, body.newEmail)) {
+      return reply.redirect('/konto/daten/?fehler=1', 303);
+    }
     return reply.redirect('/konto/daten/?gespeichert=1', 303);
   });
 
@@ -296,13 +328,20 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
         cleanText(body.countryCode, 2) || 'DE',
         count === 0 ? 1 : 0,
       );
+    touchCustomer(session.customerId);
     return reply.redirect('/konto/daten/?gespeichert=1', 303);
   });
 
   app.get('/konto/export/', async (request, reply) => {
     const session = request.customerSession!;
-    const customer = getCustomerById(session.customerId)!;
-    const orders = getDb().prepare('SELECT * FROM orders WHERE customer_id = ? OR lower(email) = ? ORDER BY id').all(customer.id, customer.email) as Record<string, unknown>[];
+    const db = getDb();
+    const customer = db.prepare(`SELECT customer_no, is_guest, type, status, email, email_verified_at,
+      first_name, last_name, company, vat_id, phone, marketing_consent, created_at, updated_at
+      FROM customers WHERE id = ?`).get(session.customerId) as { email: string };
+    const orders = db.prepare(`SELECT order_number, status, email, first_name, last_name, company,
+      street, address_extra, zip, city, country, phone, shipping_method, payment_method, payment_status,
+      shipping_cents, subtotal_cents, total_cents, customer_note, created_at, paid_at, invoice_number, invoice_date
+      FROM orders WHERE ${ownedOrder} ORDER BY id`).all(session.customerId, customer.email);
     const json = JSON.stringify({ customer, orders }, null, 2);
     return reply.type('application/json').header('Content-Disposition', 'attachment; filename="3d-mir-meine-daten.json"').send(json);
   });
@@ -313,7 +352,6 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     if (await botDetected(request)) return reply.redirect('/konto/anmelden/', 303);
     if (cleanText(body.confirm, 20) !== 'LOESCHEN') return reply.redirect('/konto/daten/?fehler=1', 303);
     anonymizeCustomer(session.customerId);
-    deleteAllForCustomer(session.customerId);
     reply.clearCookie(CUSTOMER_COOKIE, { path: '/konto' });
     return reply.redirect('/konto/anmelden/', 303);
   });
@@ -336,9 +374,4 @@ async function botDetected(request: FastifyRequest): Promise<boolean> {
     });
   }
   return !ok;
-}
-
-function deleteAllForCustomer(customerId: string): void {
-  getDb().prepare('DELETE FROM customer_sessions WHERE customer_id = ?').run(customerId);
-  getDb().prepare('DELETE FROM customer_auth_tokens WHERE customer_id = ?').run(customerId);
 }

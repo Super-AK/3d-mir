@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import nunjucks from 'nunjucks';
 import { config } from '../config.js';
 import { assetCss, assetUrl } from './assets.js';
 import { cartCount, readCart } from './cart.js';
 import { getPricingConfig } from './pricing-config.js';
 import { getPublicPaymentMethods } from './shop-settings.js';
-import { getPublicationSettings } from './publication-settings.js';
+import { hasCheckoutPreview } from './auth.js';
+import { getPublicationSettings, isCheckoutOpen } from './publication-settings.js';
 import { placeholder } from './placeholders.js';
 import { isPickupShippingMethod } from './shop.js';
 import { faviconVersion } from './favicon.js';
@@ -195,12 +197,23 @@ export function imageThumbnail(name: string, width = 160): string {
 
 export type RenderContext = Record<string, unknown>;
 
-const env = nunjucks.configure(path.join(config.root, 'src', 'templates'), {
+const templatesDir = fileURLToPath(new URL('../templates/', import.meta.url));
+const watchTemplates = import.meta.url.endsWith('.ts') && !config.isProduction;
+const env = nunjucks.configure(templatesDir, {
   autoescape: true,
-  noCache: !config.isProduction,
-  watch: !config.isProduction,
+  noCache: watchTemplates,
+  watch: watchTemplates,
   throwOnUndefined: false,
 });
+
+if (!watchTemplates) {
+  // Auch eine erstmals aufgerufene Seite behält die Vorlagen vom Dienststart.
+  for (const entry of fs.readdirSync(templatesDir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.njk')) {
+      env.getTemplate(path.relative(templatesDir, path.join(entry.parentPath, entry.name)));
+    }
+  }
+}
 
 const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 
@@ -271,11 +284,17 @@ export function render(res: import('fastify').FastifyReply, template: string, co
     .filter((method) => method.active !== false)
     .map((method) => method.price);
   const paymentMethods = getPublicPaymentMethods();
+  const publication = getPublicationSettings();
+  const shopView = template === 'pages/warenkorb.njk' || template === 'pages/kasse.njk';
+  if (shopView) res.header('Cache-Control', 'no-store');
   const html = env.render(template, {
     currentPath: res.request.url.split('?')[0] ?? '/',
     cartCount: cartCount(readCart(res.request)),
     pricing,
-    publication: getPublicationSettings(),
+    publication,
+    checkoutOpen: shopView && isCheckoutOpen(res.request, publication),
+    checkoutPreview: shopView && hasCheckoutPreview(res.request),
+    devCheckoutEnabled: config.devCheckoutEnabled,
     publicPaymentMethods: paymentMethods,
     faviconVersion: faviconVersion(),
     turnstile: { siteKey: getTurnstileSettings().siteKey },

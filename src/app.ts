@@ -107,7 +107,13 @@ export async function buildApp() {
 
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const requestPath = _request.url.split('?', 1)[0] ?? '';
+    if (/^\/(konto\/(bestaetigen|neu-setzen)|bestellung\/(danke|zahlung)|newsletter\/(bestaetigen|abmelden))\//.test(requestPath)) {
+      reply.header('Referrer-Policy', 'no-referrer');
+      reply.header('Cache-Control', 'no-store');
+    } else {
+      reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
     reply.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=(), payment=()');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     reply.header('Content-Security-Policy', CSP);

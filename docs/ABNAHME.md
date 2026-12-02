@@ -1,6 +1,6 @@
 # Abnahme
 
-Stand: 26. November 2026 · Version 1.0.0-rc.104
+Stand: 2. Dezember 2026 · Version 1.0.0-rc.105
 
 Diese Checkliste fasst den technischen Stand zusammen und dient als Grundlage für die Abnahme durch den Auftraggeber. Sie ersetzt keine rechtliche Prüfung der Texte und keine Freigabe der Preise.
 
@@ -64,6 +64,12 @@ Diese Checkliste fasst den technischen Stand zusammen und dient als Grundlage f�
 
 ## Offene Punkte vor dem Livegang
 
+Shop- und Bestellabläufe werden auf DEV (`http://192.168.252.14`) geprüft.
+Nach dem freigegebenen PROD-Deployment öffnet **Admin → Veröffentlichung →
+Testkasse öffnen** den Checkout im selben Browser für 30 Minuten. Dort kann der
+Betreiber eine echte Stripe-Zahlung auslösen und im Admin nachvollziehen.
+Die öffentliche Shop-Freigabe erfolgt danach separat.
+
 1. Stripe-Konto anlegen, Live-Schlüssel/Webhook-Secret hinterlegen und Bankverbindung im Admin eintragen (F9–F13, F68).
 2. SMTP- und Telegram-Zugangsdaten hinterlegen und Testnachrichten versenden (F21–F24, F69–F71).
 3. Admin-Zugang anlegen und TOTP-Entscheidung treffen (F63, F64).
@@ -77,7 +83,7 @@ Diese Checkliste fasst den technischen Stand zusammen und dient als Grundlage f�
 
 ## Abnahmeerklärung
 
-Hiermit wird die technische Umsetzung gemäß den vereinbarten Phasen 1–8 in Version 1.0.0-rc.104 abgenommen. Offene Punkte bleiben bis zur Klärung ausdrücklich zurückgestellt.
+Hiermit wird die technische Umsetzung gemäß den vereinbarten Phasen 1–8 in Version 1.0.0-rc.105 abgenommen. Offene Punkte bleiben bis zur Klärung ausdrücklich zurückgestellt.
 
 | | Auftraggeber | Auftragnehmer |
 | --- | --- | --- |

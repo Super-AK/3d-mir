@@ -2,7 +2,7 @@
 
 Neue Webseite für **3D-MIR, 3D-Druck Service** (Schömberg): Leistungsseite, Sofort-Preisrechner mit 3D-Vorschau, kleiner Shop und Admin-Bereich.
 
-> **Version:** 1.0.0-rc.104 · **Status:** Release-Kandidat; alle geplanten Funktionen umgesetzt, Abnahme und Livegang offen. Preise, Kalkulation und Versand sind bestätigt; Rechtstexte sind anwaltlich geprüft. Offen sind Stripe-Live, externes Backup-Ziel und der Shop-Livegang – siehe `docs/OFFENE-FRAGEN.md`.
+> **Version:** 1.0.0-rc.105 · **Status:** Release-Kandidat. Bestellungen lassen sich auf DEV prüfen. Auf PROD gibt die Testkasse nach dem Deployment einem Admin-Browser zeitlich begrenzten Zugang für die Live-Zahlungsabnahme. Die öffentliche Shop-Freigabe bleibt ein eigener Schritt. Siehe [`docs/OFFENE-FRAGEN.md`](docs/OFFENE-FRAGEN.md).
 
 Änderungen und Versionshistorie: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -89,9 +89,10 @@ Betrieb, Update, Backup und Fehlersuche: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.
 - `docs/REDIRECTS.md` – 301-Weiterleitungen der alten URLs
 - `docs/INSTALLATION.md` – Installation auf neuem/vorhandenem Server, DNS/TLS, Abnahme
 - `docs/DEPLOYMENT.md` – Betrieb, Update, Backup, Umzug
+- `API-VERTRAG.md` und `openapi.yaml` – maßgebliche Vertragsfassung und Schnittstellenbeschreibung der Faktura-Shop-API
 - `docs/ABNAHME.md` – Abnahmeprotokoll
 - `docs/ABSCHLUSSBERICHT.md` – Zusammenfassung und Übergabe
 
 ## Rechtlicher Hinweis
 
-Die mitgelieferten Rechtstexte (Impressum, AGB, Widerruf, Datenschutz) sind **technische Entwürfe** und müssen vor Veröffentlichung durch den Betreiber bzw. eine Rechtsberatung geprüft werden. Preise und Kalkulation sind bestätigt. Versandkosten und Zahlungsarten sind bis zur abschließenden Freigabe als Platzhalter gekennzeichnet.
+Die bisherige Prüfung und Freigabe der Rechtstexte ist unter F54 und F57 dokumentiert. Vor Veröffentlichung prüft der Betreiber, ob veröffentlichte Fassung und freigegebene Fassung übereinstimmen und ob Änderungen eine erneute Prüfung erfordern. Maßgeblich für den Stand der Zahlungs- und Versandkonfiguration sind die dokumentierten Freigaben und die Einstellungen der jeweiligen Instanz.

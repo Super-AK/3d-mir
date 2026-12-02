@@ -55,6 +55,7 @@ import {
   destroySessionById,
   getPendingLogin,
   getSession,
+  grantCheckoutPreview,
   hashPassword,
   setPendingCookie,
   setSessionCookie,
@@ -158,6 +159,7 @@ import {
 import {
   parseProductCsv,
   productCsv,
+  safeCsvText,
   type CsvProductInput,
   type CsvProductRow,
 } from '../lib/product-csv.js';
@@ -197,6 +199,8 @@ import {
   anonymizeCustomer,
   getCustomerById,
   normalizedEmail,
+  changeCustomerEmail,
+  revokeCustomerAccess,
   touchCustomer,
   writeCustomerAudit,
 } from '../lib/customers.js';
@@ -230,7 +234,7 @@ import {
   type PublicationChecklistItem,
   type PublicationSettings,
 } from '../lib/publication-settings.js';
-import { getTestDataSummary, resetTestData } from '../lib/test-data.js';
+import { canResetTestData, getTestDataSummary, resetTestData } from '../lib/test-data.js';
 import {
   visitorDashboard,
   visitorGroups,
@@ -735,6 +739,10 @@ function appendQuery(url: string, query: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}${query}`;
 }
 
+const adminOnly = { config: { supportPermission: 'deny' } } as const;
+const supportAction = { config: { supportPermission: 'allow-write' } } as const;
+const multipartForm = { config: { checksMultipartCsrf: true } } as const;
+
 async function adminGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const session = getSession(request);
   if (!session) {
@@ -746,24 +754,25 @@ async function adminGuard(request: FastifyRequest, reply: FastifyReply): Promise
   request.admin = session.user;
   request.adminSession = session;
 
-  if (session.user.role === 'support' && request.method !== 'GET' && request.method !== 'HEAD') {
-    const path = request.url.split('?')[0] ?? '';
-    const allowed = /^\/admin\/kunden\/\d+\/notiz\/$/.test(path) || path === '/admin/abmelden/';
-    if (!allowed) {
-      await adminError(request, reply, 403, 'Als Support dürfen Sie nur lesen und Notizen bearbeiten.');
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
+  const permission = request.routeOptions.config.supportPermission;
+  if (session.user.role === 'support') {
+    if (permission === 'deny' || (!isRead && permission !== 'allow-write')) {
+      await adminError(request, reply, 403, 'Ihre Support-Rolle hat keinen Zugriff auf diese Aktion.');
       return;
     }
   }
 
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  if (!isRead) {
     if (!isSameOrigin(request)) {
       await adminError(request, reply, 403, 'Die Anfrage konnte nicht zugeordnet werden. Bitte laden Sie die Seite neu.');
       return;
     }
-    // Bei Multipart-Uploads wird der Body erst in der Route gelesen;
-    // dort wird das CSRF-Token aus den Formularfeldern geprüft.
+    // Ausgewiesene Upload-Routen prüfen das Token beim Lesen der Multipart-Felder.
     const contentType = String(request.headers['content-type'] ?? '');
-    if (!contentType.startsWith('multipart/form-data') && !verifyCsrf(session, request)) {
+    const deferMultipartCsrf =
+      request.routeOptions.config.checksMultipartCsrf === true && contentType.startsWith('multipart/form-data');
+    if (!deferMultipartCsrf && !verifyCsrf(session, request)) {
       await adminError(request, reply, 403, 'Das Formular ist abgelaufen. Bitte laden Sie die Seite neu und versuchen Sie es erneut.');
       return;
     }
@@ -2323,7 +2332,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.register(async (scope) => {
     scope.addHook('preHandler', adminGuard);
 
-    scope.post('/admin/logout/', async (request, reply) => {
+    scope.post('/admin/logout/', supportAction, async (request, reply) => {
       const session = request.adminSession;
       if (session) {
         writeAudit(session.user.email, 'admin.logout', { ip: request.ip });
@@ -2523,6 +2532,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       if (notify && status !== order.status && !paidNow) {
         await notifyOrderStatus(request, { ...order, status }, status);
       }
+      return reply.redirect(`/admin/bestellungen/${id}/?gespeichert=1`, 303);
+    });
+
+    scope.post<{ Params: { id: string } }>('/admin/bestellungen/:id/link-widerrufen/', async (request, reply) => {
+      const id = Number(request.params.id);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return adminError(request, reply, 404, 'Diese Bestellung wurde nicht gefunden.');
+      }
+      const result = db().prepare("UPDATE orders SET public_token_expires_at = datetime('now') WHERE id = ?").run(id);
+      if (!result.changes) return adminError(request, reply, 404, 'Diese Bestellung wurde nicht gefunden.');
+      writeAudit(request.admin?.email ?? 'admin', 'order.public_link.revoked', { order: id });
       return reply.redirect(`/admin/bestellungen/${id}/?gespeichert=1`, 303);
     });
 
@@ -3273,7 +3293,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.redirect('/admin/stammdaten/?gespeichert=1', 303);
     });
 
-    scope.post('/admin/stammdaten/bilder/', async (request, reply) => {
+    scope.post('/admin/stammdaten/bilder/', multipartForm, async (request, reply) => {
       const session = request.adminSession;
       const wantsJson =
         String(request.headers.accept ?? '').includes('application/json') ||
@@ -3622,7 +3642,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
 
     // Export / Import -----------------------------------------------------
-    scope.get('/admin/produkte/export/', async (_request, reply) => {
+    scope.get('/admin/produkte/export/', adminOnly, async (_request, reply) => {
       const stamp = new Date().toISOString().slice(0, 10);
       return reply
         .type('application/json; charset=utf-8')
@@ -3630,7 +3650,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         .send(JSON.stringify(exportProducts(), null, 2));
     });
 
-    scope.get<{ Params: { id: string } }>('/admin/produkte/:id/export/', async (request, reply) => {
+    scope.get<{ Params: { id: string } }>('/admin/produkte/:id/export/', adminOnly, async (request, reply) => {
       const id = Number(request.params.id);
       const product = Number.isInteger(id) ? findProduct(id) : undefined;
       if (!product) return adminError(request, reply, 404, 'Dieses Produkt wurde nicht gefunden.');
@@ -3645,7 +3665,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       render(reply, 'admin/import.njk', adminContext(request, {}));
     });
 
-    scope.post('/admin/produkte/import/', async (request, reply) => {
+    scope.post('/admin/produkte/import/', multipartForm, async (request, reply) => {
       const session = request.adminSession;
       if (!session) return adminError(request, reply, 403, 'Sitzung abgelaufen.');
 
@@ -3707,7 +3727,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
 
     // CSV-Import / -Export ------------------------------------------------
-    scope.get('/admin/produkte/csv/export/', async (_request, reply) => {
+    scope.get('/admin/produkte/csv/export/', adminOnly, async (_request, reply) => {
       const stamp = new Date().toISOString().slice(0, 10);
       const products = (db()
         .prepare('SELECT * FROM products ORDER BY sort_order, id')
@@ -3718,7 +3738,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         .send(productCsv(products));
     });
 
-    scope.get<{ Params: { id: string } }>('/admin/produkte/:id/csv/export/', async (request, reply) => {
+    scope.get<{ Params: { id: string } }>('/admin/produkte/:id/csv/export/', adminOnly, async (request, reply) => {
       const id = Number(request.params.id);
       const product = Number.isInteger(id) ? findProduct(id) : undefined;
       if (!product) return adminError(request, reply, 404, 'Dieses Produkt wurde nicht gefunden.');
@@ -3733,7 +3753,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       render(reply, 'admin/csv-import.njk', adminContext(request, {}));
     });
 
-    scope.post('/admin/produkte/csv/import/', async (request, reply) => {
+    scope.post('/admin/produkte/csv/import/', multipartForm, async (request, reply) => {
       const session = request.adminSession;
       if (!session) return adminError(request, reply, 403, 'Sitzung abgelaufen.');
 
@@ -3910,7 +3930,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.send(etsyImportJob);
     });
 
-    scope.post('/admin/produkte/etsy/', async (request, reply) => {
+    scope.post('/admin/produkte/etsy/', multipartForm, async (request, reply) => {
       if (etsyImportJob.running) {
         return reply.redirect('/admin/produkte/etsy/?laeuft=1', 303);
       }
@@ -4204,7 +4224,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     );
 
     // Produktbilder -------------------------------------------------------
-    scope.post<{ Params: { id: string } }>('/admin/produkte/:id/bilder/', async (request, reply) => {
+    scope.post<{ Params: { id: string } }>('/admin/produkte/:id/bilder/', multipartForm, async (request, reply) => {
       const id = Number(request.params.id);
       const product = Number.isInteger(id) ? findProduct(id) : undefined;
       if (!product) return adminError(request, reply, 404, 'Dieses Produkt wurde nicht gefunden.');
@@ -4292,7 +4312,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return success();
     });
 
-    scope.post<{ Params: { id: string } }>('/admin/produkte/:id/videos/', async (request, reply) => {
+    scope.post<{ Params: { id: string } }>('/admin/produkte/:id/videos/', multipartForm, async (request, reply) => {
       const id = Number(request.params.id);
       const product = Number.isInteger(id) ? findProduct(id) : undefined;
       if (!product) return adminError(request, reply, 404, 'Dieses Produkt wurde nicht gefunden.');
@@ -4596,6 +4616,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       }));
     });
 
+    scope.post('/admin/veroeffentlichung/testkasse/', adminOnly, async (request, reply) => {
+      const session = request.adminSession;
+      if (session?.user.role !== 'admin') return adminError(request, reply, 403, 'Diese Aktion ist Admins vorbehalten.');
+      grantCheckoutPreview(reply, session);
+      writeAudit(session.user.email, 'publication.checkout.preview', {});
+      return reply.redirect('/shop/', 303);
+    });
+
     scope.post('/admin/veroeffentlichung/checkliste/', async (request, reply) => {
       const body = bodyObject(request);
       const action = typeof body.action === 'string' ? body.action : '';
@@ -4645,7 +4673,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         typeof value === 'string' ? Number.parseInt(value, 10) || 0 : 0;
       render(reply, 'admin/testdata.njk', adminContext(request, {
         summary: getTestDataSummary(),
-        shopLive: getPublicationSettings().shopStatus === 'AKTIV',
+        resetAllowed: canResetTestData(),
         resetDone: query.reset === '1',
         resetCounts: {
           orders: count(query.bestellungen),
@@ -4658,12 +4686,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
 
     scope.get('/admin/testdaten/loeschen/', async (request, reply) => {
-      const shopLive = getPublicationSettings().shopStatus === 'AKTIV';
-      if (shopLive) {
-        return reply.redirect(
-          `/admin/testdaten/?fehler=${encodeURIComponent('Der Shop ist live. Bitte schalten Sie ihn zuerst unter „Veröffentlichung“ offline.')}`,
-          303,
-        );
+      if (!canResetTestData()) {
+        return adminError(request, reply, 403, 'Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
       }
       render(reply, 'admin/testdata-confirm.njk', adminContext(request, {
         summary: getTestDataSummary(),
@@ -4671,11 +4695,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
 
     scope.post('/admin/testdaten/loeschen/', async (request, reply) => {
-      if (getPublicationSettings().shopStatus === 'AKTIV') {
-        return reply.redirect(
-          `/admin/testdaten/?fehler=${encodeURIComponent('Der Shop ist live. Bitte schalten Sie ihn zuerst unter „Veröffentlichung“ offline.')}`,
-          303,
-        );
+      if (!canResetTestData()) {
+        return adminError(request, reply, 403, 'Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
       }
       const body = bodyObject(request);
       const confirmation = cleanText(body.confirm, 20).toUpperCase();
@@ -5221,7 +5242,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.redirect('/admin/api/?geloescht=1', 303);
     });
 
-    scope.post('/admin/api/export/', async (_request, reply) => {
+    scope.post('/admin/api/export/', adminOnly, async (_request, reply) => {
       return reply
         .header('Content-Disposition', 'attachment; filename="3d-mir-api-config.json"')
         .type('application/json')
@@ -5334,7 +5355,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       render(reply, 'admin/customers.njk', adminContext(request, { customers, search, status, guest, neu }));
     });
 
-    scope.get('/admin/kunden/export/', async (request, reply) => {
+    scope.get('/admin/kunden/export/', adminOnly, async (request, reply) => {
       const rows = db().prepare('SELECT customer_no, email, first_name, last_name, company, status, is_guest, created_at FROM customers ORDER BY customer_no').all() as Record<string, unknown>[];
       writeAudit(request.admin?.email ?? 'admin', 'customer.export', { count: rows.length });
       const header = 'Kundennummer;E-Mail;Vorname;Nachname;Firma;Status;Gast;Angelegt';
@@ -5349,11 +5370,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
           row.is_guest === 1 ? 'ja' : 'nein',
           row.created_at,
         ]
-          .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
+          .map((value) => `"${safeCsvText(String(value ?? '')).replaceAll('"', '""')}"`)
           .join(';'),
       );
       return reply
         .header('Content-Disposition', 'attachment; filename="3d-mir-kunden.csv"')
+        .header('Cache-Control', 'no-store')
         .type('text/csv; charset=utf-8')
         .send([header, ...lines].join('\n'));
     });
@@ -5362,7 +5384,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const customer = getCustomerById(request.params.id);
       if (!customer) return adminError(request, reply, 404, 'Dieser Kunde wurde nicht gefunden.');
       const addresses = db().prepare('SELECT * FROM customer_addresses WHERE customer_id = ? ORDER BY kind, id').all(customer.id);
-      const orders = db().prepare('SELECT * FROM orders WHERE customer_id = ? OR lower(email) = ? ORDER BY id DESC LIMIT 100').all(customer.id, customer.email);
+      const orders = db().prepare(`SELECT * FROM orders
+        WHERE customer_id = ? OR (customer_id IS NULL AND lower(trim(email)) = ?)
+        ORDER BY id DESC LIMIT 100`).all(customer.id, customer.email);
       const quotes = db().prepare('SELECT * FROM quote_requests WHERE lower(email) = ? ORDER BY id DESC LIMIT 100').all(customer.email);
       const history = db().prepare('SELECT * FROM customer_audit WHERE details LIKE ? ORDER BY id DESC LIMIT 100').all(`%${customer.id}%`);
       render(reply, 'admin/customer.njk', adminContext(request, { customer, addresses, orders, quotes, history }));
@@ -5372,20 +5396,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const customer = getCustomerById(request.params.id);
       if (!customer) return adminError(request, reply, 404, 'Dieser Kunde wurde nicht gefunden.');
       const body = bodyObject(request);
+      const email = normalizedEmail(cleanText(body.email, 200));
+      if (email !== customer.email &&
+        (!z.string().email().max(200).safeParse(email).success || !changeCustomerEmail(customer.id, email, false))) {
+        return adminError(request, reply, 400, 'Diese E-Mail-Adresse ist ungültig oder bereits vergeben.');
+      }
       touchCustomer(customer.id, {
         first_name: cleanText(body.firstName, 100),
         last_name: cleanText(body.lastName, 100),
         company: cleanText(body.company, 100),
         phone: cleanText(body.phone, 100),
         vat_id: cleanText(body.vatId, 100),
-        email: normalizedEmail(cleanText(body.email, 200)),
         admin_note: cleanText(body.adminNote, 2000),
       });
       writeAudit(request.admin?.email ?? 'admin', 'customer.update', { id: customer.id });
       return reply.redirect(`/admin/kunden/${customer.id}/?gespeichert=1`, 303);
     });
 
-    scope.post<{ Params: { id: string } }>('/admin/kunden/:id/notiz/', async (request, reply) => {
+    scope.post<{ Params: { id: string } }>('/admin/kunden/:id/notiz/', supportAction, async (request, reply) => {
       const customer = getCustomerById(request.params.id);
       if (!customer) return adminError(request, reply, 404, 'Dieser Kunde wurde nicht gefunden.');
       touchCustomer(customer.id, { admin_note: cleanText(bodyObject(request).adminNote, 2000) });
@@ -5396,10 +5424,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     scope.post<{ Params: { id: string } }>('/admin/kunden/:id/status/', async (request, reply) => {
       const customer = getCustomerById(request.params.id);
       const status = cleanText(bodyObject(request).status, 20);
-      if (!customer || !['active', 'blocked', 'anonymized'].includes(status)) {
+      if (!customer || !['active', 'blocked'].includes(status) || customer.status === 'anonymized') {
         return adminError(request, reply, 400, 'Ungültiger Status.');
       }
-      touchCustomer(customer.id, { status });
+      db().transaction(() => {
+        touchCustomer(customer.id, { status });
+        if (status === 'blocked') revokeCustomerAccess(customer.id);
+      }).immediate();
       writeAudit(request.admin?.email ?? 'admin', 'customer.status', { id: customer.id, status });
       return reply.redirect(`/admin/kunden/${customer.id}/?gespeichert=1`, 303);
     });
@@ -5411,7 +5442,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         return reply.redirect(`/admin/kunden/${customer.id}/?fehler=anonym`, 303);
       }
       anonymizeCustomer(customer.id);
-      db().prepare('DELETE FROM customer_sessions WHERE customer_id = ?').run(customer.id);
       writeAudit(request.admin?.email ?? 'admin', 'customer.anonymize', { id: customer.id });
       return reply.redirect(`/admin/kunden/${customer.id}/?gespeichert=1`, 303);
     });

@@ -3,16 +3,16 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { MeshMetrics } from '../../src/lib/mesh';
 import {
   calculatePrice,
   choosePrinter,
   type PriceMaterial,
-  type PriceMetrics,
   type PriceOptions,
   type PricingData,
 } from '../../src/lib/pricing';
 
-type CalculatorConfig = PricingData & {
+type CalculatorConfig = Omit<PricingData, 'materials'> & {
   materials: (PriceMaterial & { colors: string[] })[];
   infillOptions: number[];
   layerHeightOptions: number[];
@@ -22,7 +22,7 @@ type AnalyseResponse = {
   ok: boolean;
   error?: string;
   format?: 'stl' | 'obj' | '3mf';
-  metrics?: PriceMetrics;
+  metrics?: MeshMetrics;
   suggestedPrinterId?: string | null;
   filename?: string;
   size?: number;
@@ -48,7 +48,16 @@ function init(root: HTMLElement): void {
   const config = JSON.parse(root.dataset.config ?? '{}') as CalculatorConfig;
   const maxUploadMb = Number(root.dataset.maxUploadMb ?? 50);
 
-  const form = element<HTMLFormElement>(root, '#calc-form');
+  const required = {
+    form: element<HTMLFormElement>(root, '#calc-form'),
+    metricsBox: element<HTMLElement>(root, '[data-metrics]'),
+    priceEl: element<HTMLElement>(root, '[data-price]'),
+    breakdownEl: element<HTMLElement>(root, '[data-breakdown]'),
+    submitButton: element<HTMLButtonElement>(root, '[data-submit]'),
+    materialSelect: element<HTMLSelectElement>(root, '#materialId'),
+    printerSelect: element<HTMLSelectElement>(root, '#printerId'),
+    colorSelect: element<HTMLSelectElement>(root, '#color'),
+  };
   const fileInput = element<HTMLInputElement>(root, '#model');
   const dropzone = element<HTMLElement>(root, '[data-dropzone]');
   const fileMeta = element<HTMLElement>(root, '[data-file-meta]');
@@ -56,42 +65,36 @@ function init(root: HTMLElement): void {
   const previewEmpty = element<HTMLElement>(root, '[data-preview-empty]');
   const previewStatus = element<HTMLElement>(root, '[data-preview-status]');
   const previewOrientation = element<HTMLButtonElement>(root, '[data-preview-orientation]');
-  const metricsBox = element<HTMLElement>(root, '[data-metrics]');
   const metricDimensions = element<HTMLElement>(root, '[data-metric-dimensions]');
   const metricVolume = element<HTMLElement>(root, '[data-metric-volume]');
   const metricSurface = element<HTMLElement>(root, '[data-metric-surface]');
   const metricTriangles = element<HTMLElement>(root, '[data-metric-triangles]');
-  const priceEl = element<HTMLElement>(root, '[data-price]');
   const priceSub = element<HTMLElement>(root, '[data-price-sub]');
-  const breakdownEl = element<HTMLElement>(root, '[data-breakdown]');
   const weightEl = element<HTMLElement>(root, '[data-weight]');
   const hoursEl = element<HTMLElement>(root, '[data-hours]');
   const warningsEl = element<HTMLElement>(root, '[data-warnings]');
-  const submitButton = element<HTMLButtonElement>(root, '[data-submit]');
   const formError = element<HTMLElement>(root, '[data-form-error]');
-  const materialSelect = element<HTMLSelectElement>(root, '#materialId');
-  const printerSelect = element<HTMLSelectElement>(root, '#printerId');
-  const colorSelect = element<HTMLSelectElement>(root, '#color');
   const unitSelect = element<HTMLSelectElement>(root, '#unit');
 
   if (
-    !form ||
+    !required.form ||
     !fileInput ||
     !dropzone ||
     !previewCanvas ||
-    !metricsBox ||
-    !priceEl ||
-    !breakdownEl ||
-    !submitButton ||
-    !materialSelect ||
-    !printerSelect ||
-    !colorSelect
+    !required.metricsBox ||
+    !required.priceEl ||
+    !required.breakdownEl ||
+    !required.submitButton ||
+    !required.materialSelect ||
+    !required.printerSelect ||
+    !required.colorSelect
   ) {
     return;
   }
+  const { form, metricsBox, priceEl, breakdownEl, submitButton, materialSelect, printerSelect, colorSelect } = required;
 
   let file: File | null = null;
-  let metrics: PriceMetrics | null = null;
+  let metrics: MeshMetrics | null = null;
   let analyseToken = 0;
   let submitting = false;
   let previewReady = false;
@@ -139,7 +142,7 @@ function init(root: HTMLElement): void {
     if (!metrics) return;
     const scale = scalePercent / 100;
     const unit = unitSelect?.value === 'inch' ? 'in' : 'mm';
-    const factor = unit === 'inch' ? 1 / 25.4 : 1;
+    const factor = unit === 'in' ? 1 / 25.4 : 1;
     const dims = [dimensions.x, dimensions.y, dimensions.z].map((value) => number.format(value * factor));
     if (metricDimensions) metricDimensions.textContent = `${dims.join(' × ')} ${unit}`;
     if (metricVolume) metricVolume.textContent = `${number.format(metrics.volumeCm3 * scale ** 3)} cm³`;

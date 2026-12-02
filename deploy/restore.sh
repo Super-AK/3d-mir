@@ -11,10 +11,14 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="${APP_DIR:-$(dirname "$SCRIPT_DIR")}"
-DATA_DIR="${DATA_DIR:-/var/lib/3d-mir}"
-DB_PATH="${DB_PATH:-$DATA_DIR/db/3d-mir.sqlite}"
-UPLOAD_DIR="${UPLOAD_DIR:-$DATA_DIR/uploads}"
 ENV_FILE="${ENV_FILE:-/etc/3d-mir/3d-mir.env}"
+source "$SCRIPT_DIR/runtime.sh"
+DATA_DIR="${DATA_DIR:-$(env_value DATA_DIR)}"
+DATA_DIR="${DATA_DIR:-/var/lib/3d-mir}"
+DB_PATH="${DB_PATH:-$(env_value DB_PATH)}"
+DB_PATH="${DB_PATH:-$DATA_DIR/db/3d-mir.sqlite}"
+UPLOAD_DIR="${UPLOAD_DIR:-$(env_value UPLOAD_DIR)}"
+UPLOAD_DIR="${UPLOAD_DIR:-$DATA_DIR/uploads}"
 SERVICE_USER="${SERVICE_USER:-mir3d}"
 SERVICE="3d-mir.service"
 
@@ -40,7 +44,8 @@ sqlite3 "$work/db/3d-mir.sqlite" 'PRAGMA integrity_check;' | grep -qx ok \
   || die "Die Datenbank in der Sicherung ist beschädigt."
 
 log "Aktuellen Stand sichern"
-"$APP_DIR/deploy/backup.sh" || die "Sicherung des aktuellen Stands fehlgeschlagen – Abbruch."
+APP_DIR="$APP_DIR" ENV_FILE="$ENV_FILE" DATA_DIR="$DATA_DIR" DB_PATH="$DB_PATH" UPLOAD_DIR="$UPLOAD_DIR" \
+  "$APP_DIR/deploy/backup.sh" || die "Sicherung des aktuellen Stands fehlgeschlagen – Abbruch."
 
 log "Dienst stoppen"
 systemctl stop "$SERVICE"
@@ -69,13 +74,12 @@ if [[ -f "$work/3d-mir.env" ]]; then
 fi
 
 log "Dienst starten und Health-Check"
+APP_PORT="$(app_port)" || die "Ungültiger Anwendungsport in der wiederhergestellten Konfiguration."
+EXPECTED_VERSION="$(app_version)"
 systemctl start "$SERVICE"
-for _ in $(seq 1 20); do
-  if curl -fsS http://127.0.0.1/api/health >/dev/null 2>&1; then
-    log "Wiederherstellung abgeschlossen."
-    exit 0
-  fi
-  sleep 1
-done
+if wait_for_health "$APP_PORT" "$EXPECTED_VERSION"; then
+  log "Wiederherstellung abgeschlossen."
+  exit 0
+fi
 journalctl -u "$SERVICE" -n 40 --no-pager || true
 die "Health-Check fehlgeschlagen. Bitte Logs prüfen."

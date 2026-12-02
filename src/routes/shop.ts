@@ -14,6 +14,7 @@ import { render } from '../lib/render.js';
 import { sendMail } from '../lib/mailer.js';
 import { notifyAdmin } from '../lib/notifications.js';
 import { cleanText, createReference, isSameOrigin } from '../lib/http.js';
+import { isCheckoutOpen } from '../lib/publication-settings.js';
 import { mailButton, mailLayout, mailLink, mailNotice, mailParagraph, mailSection, mailTable } from '../lib/mail-layout.js';
 import { clearCart, readCart, writeCart, cartLineKey, type Cart } from '../lib/cart.js';
 import { getPricingConfig } from '../lib/pricing-config.js';
@@ -28,21 +29,20 @@ import {
 } from '../lib/shop-settings.js';
 import {
   createPaymentForOrder,
+  DEV_ORDER_PREFIX,
   getBankDetails,
   getOrderItems,
   getOrderOptions,
   getPaymentOrderByAccess,
   getPaymentOrderById,
-  markOrderPaymentFailed,
   paymentStatusLabel,
   paymentStatusTone,
   publicOrderUrl,
   reconcileStripeSession,
-  releaseStock,
   type PaymentOrder,
 } from '../lib/payments/index.js';
-import { stripeErrorDetail } from '../lib/payments/stripe.js';
 import {
+  availableShippingMethods,
   deliveryTimeText,
   formatEuro,
   hasPaidShippingMethod,
@@ -134,17 +134,6 @@ function parseIdList(value: string | null | undefined): string[] {
   } catch {
     return [];
   }
-}
-
-/** Versandarten, die für alle Produkte im Warenkorb erlaubt sind. */
-function availableShippingMethods(shipping: PricingConfig['shipping'], lines: CartLine[]) {
-  const methods = shipping.methods.filter((method) => method.active !== false);
-  const restricted = lines.filter((line) => line.shippingMethodIds.length > 0);
-  if (restricted.length === 0) return methods;
-  const allowed = methods.filter((method) =>
-    restricted.every((line) => line.shippingMethodIds.includes(method.id)),
-  );
-  return allowed.length > 0 ? allowed : methods;
 }
 
 /** Zusatzoptionen, die mindestens einem Produkt im Warenkorb zugeordnet sind. */
@@ -312,7 +301,7 @@ function loadCartLines(cart: Cart): CartLine[] {
 
 function shippingOptions(subtotal: number, lines: CartLine[]): ShippingOption[] {
   const shipping = getPricingConfig().shipping;
-  return availableShippingMethods(shipping, lines).map((method) => {
+  return availableShippingMethods(shipping, lines.map((line) => line.shippingMethodIds)).map((method) => {
     const cents = shippingCents(shipping, method, subtotal);
     return { ...method, cents, free: cents === 0 && method.price > 0 };
   });
@@ -379,6 +368,11 @@ function secureCookie(request: FastifyRequest): boolean {
 function shopError(reply: FastifyReply, status: number, message: string) {
   reply.code(status);
   return render(reply, 'pages/shop-fehler.njk', { message });
+}
+
+function checkoutClosed(reply: FastifyReply) {
+  reply.header('Cache-Control', 'no-store');
+  return shopError(reply, 503, 'Der Shop ist für neue Bestellungen noch nicht freigegeben.');
 }
 
 // ---------------------------------------------------------------------------
@@ -466,8 +460,9 @@ function checkoutContext(form: Partial<CheckoutForm>, lines: CartLine[]) {
 
 function orderNumber(): string {
   const year = new Date().getFullYear();
+  const prefix = config.devCheckoutEnabled ? DEV_ORDER_PREFIX : '';
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const number = `B-${year}-${createReference('B').slice(2)}`;
+    const number = `${prefix}B-${year}-${createReference('B').slice(2)}`;
     const exists = db().prepare('SELECT 1 FROM orders WHERE order_number = ?').get(number);
     if (!exists) return number;
   }
@@ -612,7 +607,7 @@ function customerOrderMailText(
 function orderAccess(query: Record<string, unknown>): { number: string; token: string } | null {
   const number = typeof query.nummer === 'string' ? query.nummer : '';
   const token = typeof query.token === 'string' ? query.token : '';
-  if (!/^B-\d{4}-[A-Z2-9]{5}$/.test(number)) return null;
+  if (!/^(?:DEV-)?B-\d{4}-[A-Z2-9]{5}$/.test(number)) return null;
   if (!/^[a-f0-9]{32}$/.test(token)) return null;
   return { number, token };
 }
@@ -654,11 +649,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
     const maxPrice = prices.length > 0 ? Math.max(...prices) : product.price_from_cents;
     const shipping = getPricingConfig().shipping;
     const assignedMethods = parseIdList(product.shipping_method_ids);
-    const activeMethods = shipping.methods.filter((method) => method.active !== false);
-    const allowedMethods = assignedMethods.length > 0
-      ? activeMethods.filter((method) => assignedMethods.includes(method.id))
-      : activeMethods;
-    const productShippingMethods = allowedMethods.length > 0 ? allowedMethods : activeMethods;
+    const productShippingMethods = availableShippingMethods(shipping, [assignedMethods]);
     const videos = (
       db().prepare('SELECT id, file, title FROM product_videos WHERE product_id = ? ORDER BY sort_order, id').all(product.id) as Array<{ id: number; file: string; title: string }>
     ).map((video) => ({ ...video, url: productVideoUrl(video.file) }));
@@ -788,6 +779,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/kasse/', async (request, reply) => {
+    if (!isCheckoutOpen(request)) return checkoutClosed(reply);
     const lines = loadCartLines(readCart(request));
     if (lines.length === 0) return reply.redirect('/warenkorb/', 303);
     render(reply, 'pages/kasse.njk', {
@@ -799,6 +791,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
     '/kasse/',
     { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } },
     async (request, reply) => {
+      if (!isCheckoutOpen(request)) return checkoutClosed(reply);
       const body = (request.body ?? {}) as Record<string, unknown>;
 
       // Honeypot: Bots bekommen eine neutrale Bestätigung ohne Bestellung.
@@ -817,6 +810,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
         return reply.redirect('/bestellung/danke/', 303);
       }
 
+      if (!isCheckoutOpen(request)) return checkoutClosed(reply);
       const lines = loadCartLines(readCart(request));
       if (lines.length === 0) return reply.redirect('/warenkorb/', 303);
 
@@ -842,7 +836,8 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const pricing = getPricingConfig();
-      const allowedMethods = availableShippingMethods(pricing.shipping, lines);
+      const allowedMethods = availableShippingMethods(pricing.shipping, lines.map((line) => line.shippingMethodIds));
+      if (allowedMethods.length === 0) return fail('Für diese Artikel gibt es keine gemeinsame Versandart.');
       const shippingMethod = allowedMethods.find((method) => method.id === data.shippingMethod) ?? null;
       if (!shippingMethod) return fail('Bitte wählen Sie eine für diese Produkte verfügbare Versandart.');
       const paymentMethod = findCheckoutPaymentMethod(data.paymentMethod);
@@ -1102,20 +1097,13 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
             { number, totalCents: totals.totalCents, provider: 'stripe' },
             'Bestellung angelegt und Zahlung gestartet',
           );
-          if (!payment.redirectUrl) throw new Error('Stripe hat keine Zahlungs-URL geliefert.');
-          return reply.redirect(payment.redirectUrl, 303);
+          return reply.redirect(payment.redirectUrl ?? localOrderUrl(order), 303);
         } catch (error) {
           request.log.error({ err: error, number }, 'Online-Zahlung konnte nicht gestartet werden');
-          markOrderPaymentFailed(
-            order.id,
-            'stripe',
-            '',
-            `Online-Zahlung fehlgeschlagen: ${stripeErrorDetail(error)}`,
-          );
-          releaseStock(order.id, 'Online-Zahlung konnte nicht gestartet werden');
-          return fail(
-            'Die Online-Zahlung konnte nicht gestartet werden. Bitte versuchen Sie es erneut oder wählen Sie die Zahlung per Vorkasse.',
-          );
+          // Bei einem Timeout kann Stripe die Session trotzdem erstellt haben.
+          clearCart(reply);
+          await sendOrderMails();
+          return reply.redirect(localRetryUrl(order), 303);
         }
       }
 
@@ -1146,7 +1134,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
       order.payment_status !== 'bezahlt'
     ) {
       try {
-        await reconcileStripeSession(sessionId);
+        await reconcileStripeSession(sessionId, order.id);
         order = getPaymentOrderByAccess(access!.number, access!.token);
       } catch (error) {
         request.log.warn({ err: error, order: access?.number }, 'Stripe-Rückleitung konnte nicht geprüft werden');
@@ -1230,8 +1218,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
 
       try {
         const payment = await createPaymentForOrder(order);
-        if (!payment.redirectUrl) throw new Error('Stripe hat keine Zahlungs-URL geliefert.');
-        return reply.redirect(payment.redirectUrl, 303);
+        return reply.redirect(payment.redirectUrl ?? localOrderUrl(order), 303);
       } catch (error) {
         request.log.error({ err: error, order: order.order_number }, 'Zahlung konnte nicht erneut gestartet werden');
         reply.code(400);

@@ -20,7 +20,11 @@
     {% if error %}
       <div class="alert alert-danger" role="alert"><p>{{ error }}</p></div>
     {% endif %}
-    {% if publication.shopStatus == 'PLATZHALTER' %}
+    {% if devCheckoutEnabled %}
+      <div class="alert alert-warning" role="status"><p><strong>DEV-Kasse.</strong> Bestellungen werden in der DEV-Datenbank gespeichert.</p></div>
+    {% elif checkoutPreview %}
+      <div class="alert alert-warning" role="status"><p><strong>Testkasse.</strong> Im Stripe-Livemodus erfolgen echte Buchungen.</p></div>
+    {% elif publication.shopStatus == 'PLATZHALTER' %}
       <div class="alert alert-warning" role="status"><p><strong>Hinweis:</strong> {{ shopConfig.notice }}</p></div>
     {% endif %}
 
@@ -88,6 +92,9 @@
 
         <section class="checkout-block">
           <h2>Versandart</h2>
+          {% if shippingOptions.length == 0 %}
+            <p class="alert alert-warning">Für diese Artikel gibt es keine gemeinsame Versandart. Bitte ändern Sie den Warenkorb.</p>
+          {% endif %}
           <div class="radio-list">
             {% for option in shippingOptions %}
               <label class="radio-card">
@@ -166,7 +173,9 @@
         <p class="text-muted"><small>{{ shopConfig.checkout.legalNote }}</small></p>
 
         <div class="form-actions">
-          <button class="btn btn-block" type="submit" {% if paymentMethods.length == 0 %}disabled{% endif %}>zahlungspflichtig bestellen</button>
+          {% if shippingOptions.length > 0 and paymentMethods.length > 0 %}
+            <button class="btn btn-block" type="submit">zahlungspflichtig bestellen</button>
+          {% endif %}
         </div>
         <p class="text-muted"><small>Pflichtfelder sind mit * markiert. Es fallen keine Kosten für die Nutzung dieser Seite an.</small></p>
       {% include "partials/turnstile.njk" %}

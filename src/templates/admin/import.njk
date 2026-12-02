@@ -15,7 +15,7 @@
   </div>
 
   <div class="alert alert-info" role="status">
-    <p><strong>Format:</strong> Die Datei muss mit <code>3d-mir-products</code> beginnen und Produkte inklusive Varianten und Bildern enthalten. Am einfachsten über <a href="/admin/produkte/export/">Exportieren</a> erzeugen. Beim Import werden vorhandene Slugs automatisch durchnummeriert; Produkte werden mit ihrem gespeicherten Aktiv-Status angelegt.</p>
+    <p><strong>Format:</strong> Die Datei muss mit <code>3d-mir-products</code> beginnen und Produkte inklusive Varianten und Bildern enthalten. {% if admin.role == 'admin' %}Am einfachsten über <a href="/admin/produkte/export/">Exportieren</a> erzeugen. {% endif %}Beim Import werden vorhandene Slugs automatisch durchnummeriert; Produkte werden mit ihrem gespeicherten Aktiv-Status angelegt.</p>
   </div>
 
   <form class="form card admin-panel" method="post" action="/admin/produkte/import/" enctype="multipart/form-data">

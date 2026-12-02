@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate, unzipSync } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
 
 export type MeshFormat = 'stl' | 'obj' | '3mf';
@@ -23,11 +23,13 @@ const MAX_TRIANGLES = 2_000_000;
 const MAX_VERTICES = 4_000_000;
 const MAX_DIMENSION_MM = 5_000;
 const MAX_UNZIPPED_BYTES = 150 * 1024 * 1024;
+const MAX_MODEL_FILES = 512;
+const ARCHIVE_CHUNK_BYTES = 16 * 1024;
 
 export class MeshError extends Error {
   constructor(
     message: string,
-    public readonly code: 'format' | 'geometry' | 'too_large' = 'geometry',
+    public readonly code: 'format' | 'geometry' | 'too_large' | 'busy' = 'geometry',
   ) {
     super(message);
     this.name = 'MeshError';
@@ -276,24 +278,60 @@ function unitFactor(unit: unknown): number {
   }
 }
 
-function parse3mf(buffer: Buffer): MeshMetrics {
-  let files: Record<string, Uint8Array>;
+function unzipModels(buffer: Buffer): Buffer[] {
+  const files: Buffer[] = [];
+  let total = 0;
+  let count = 0;
+  let declaredTotal = 0;
+  const matches = (name: string) => name.endsWith('.model') && /^3D\//i.test(name);
   try {
-    files = unzipSync(new Uint8Array(buffer), {
-      filter: (file) => file.name.endsWith('.model') && /^3D\//i.test(file.name),
+    // Das ZIP-Verzeichnis prüfen, bevor lokale Einträge entpackt werden.
+    unzipSync(buffer, {
+      filter: (file) => {
+        if (matches(file.name)) {
+          declaredTotal += file.originalSize;
+          if (declaredTotal > MAX_UNZIPPED_BYTES) {
+            throw new MeshError('Die 3MF-Datei ist entpackt zu groß.', 'too_large');
+          }
+        }
+        return false;
+      },
     });
-  } catch {
+    const stream = new Unzip((file) => {
+      if (!matches(file.name)) return;
+      count += 1;
+      if (count > MAX_MODEL_FILES) {
+        throw new MeshError('Die 3MF-Datei enthält zu viele einzelne Modelle.', 'too_large');
+      }
+      const chunks: Uint8Array[] = [];
+      file.ondata = (error, chunk, final) => {
+        if (error) throw error;
+        total += chunk.byteLength;
+        if (total > MAX_UNZIPPED_BYTES) {
+          throw new MeshError('Die 3MF-Datei ist entpackt zu groß.', 'too_large');
+        }
+        chunks.push(chunk);
+        if (final) files.push(Buffer.concat(chunks));
+      };
+      file.start();
+    });
+    stream.register(UnzipInflate);
+    for (let offset = 0; offset < buffer.length; offset += ARCHIVE_CHUNK_BYTES) {
+      const end = Math.min(offset + ARCHIVE_CHUNK_BYTES, buffer.length);
+      stream.push(buffer.subarray(offset, end), end === buffer.length);
+    }
+    if (files.length !== count) throw new Error('Unvollständiges ZIP-Archiv.');
+  } catch (error) {
+    if (error instanceof MeshError) throw error;
     throw new MeshError('Die 3MF-Datei ist beschädigt oder kein gültiges ZIP-Archiv.', 'format');
   }
+  return files;
+}
 
-  const modelNames = Object.keys(files);
-  if (modelNames.length === 0) {
+function parse3mf(buffer: Buffer): MeshMetrics {
+  const files = unzipModels(buffer);
+  if (files.length === 0) {
     throw new MeshError('Die 3MF-Datei enthält kein 3D-Modell.', 'format');
-  }
-
-  const unzippedSize = modelNames.reduce((sum, name) => sum + (files[name]?.length ?? 0), 0);
-  if (unzippedSize > MAX_UNZIPPED_BYTES) {
-    throw new MeshError('Die 3MF-Datei ist entpackt zu groß.', 'too_large');
   }
 
   const parser = new XMLParser({
@@ -305,8 +343,8 @@ function parse3mf(buffer: Buffer): MeshMetrics {
   });
 
   const models: XmlNode[] = [];
-  for (const name of modelNames) {
-    const text = new TextDecoder().decode(files[name]);
+  for (const file of files) {
+    const text = file.toString('utf8');
     const parsed = parser.parse(text) as XmlNode;
     const nodes = asArray(parsed.model as XmlNode | XmlNode[] | undefined);
     models.push(...nodes);

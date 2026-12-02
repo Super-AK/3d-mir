@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { MeshError, detectMeshFormat, parseMesh } from '../../src/lib/mesh.js';
+import { analyzeMesh } from '../../src/lib/mesh-analysis.js';
 
 const points = [
   [0, 0, 0],
@@ -85,5 +86,12 @@ describe('parseMesh', () => {
 
   it('lehnt unbekannte Dateien ab', () => {
     expect(() => parseMesh(Buffer.from('kein 3d-modell'), 'datei.txt')).toThrow(MeshError);
+  });
+
+  it('liest Modelle im separaten Worker und gibt Formatfehler zurück', async () => {
+    await expect(analyzeMesh(threeMf(), 'würfel.3mf')).resolves.toMatchObject({
+      format: '3mf', metrics: { triangles: 12 },
+    });
+    await expect(analyzeMesh(Buffer.from('kein Modell'), 'datei.txt')).rejects.toMatchObject({ code: 'format' });
   });
 });

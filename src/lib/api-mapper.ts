@@ -303,20 +303,18 @@ export function mapOrder(row: OrderRow, settings: ApiSettings): Record<string, u
   };
 }
 
-/** Kunden aus den Bestell-Snapshots ableiten (siehe VERTRAGS-ANMERKUNGEN A1). */
-export function mapCustomer(orders: OrderRow[], settings: ApiSettings): Record<string, unknown> | null {
-  const latest = orders[orders.length - 1];
-  const first = orders[0];
-  if (!latest || !first) return null;
-  const stored: CustomerRow | undefined = latest.customer_id
-    ? getCustomerById(latest.customer_id)
-    : getCustomerByEmail(latest.email);
+/** Stamm- und freigegebene Bestelldaten im vereinbarten Kundenformat liefern. */
+export function mapCustomer(
+  latest: OrderRow & { customer_key: string; first_created: string; sync_updated: string },
+  settings: ApiSettings,
+): Record<string, unknown> {
+  const stored: CustomerRow | undefined = getCustomerById(latest.customer_key);
   const anonymized = stored?.status === 'anonymized';
   const customer: Record<string, unknown> = {
-    id: stored?.id ?? customerExternalId(latest.email, latest.user_id),
+    id: stored?.id ?? latest.customer_id ?? customerExternalId(latest.email, latest.user_id),
     customer_number: stored?.customer_no ?? null,
-    created_at: toIso(stored?.created_at ?? first.created_at),
-    updated_at: toIso(stored?.updated_at ?? latest.updated_at),
+    created_at: toIso(stored?.created_at ?? latest.first_created),
+    updated_at: toIso(latest.sync_updated),
     type: stored?.type ?? (latest.company ? 'business' : 'private'),
     company: anonymized ? null : stored?.company || latest.company || null,
     first_name: anonymized ? '' : stored?.first_name || latest.first_name,

@@ -1,8 +1,8 @@
 # Abschlussbericht
 
 **Projekt:** Neuaufbau der Website 3D-MIR (3D-Druck Service, Schömberg)
-**Stand:** 27. November 2026 · **Version:** 1.0.0-rc.104
-**Technischer Status:** Release-Kandidat, alle geplanten Funktionen umgesetzt; Abnahme und Livegang offen
+**Stand:** 2. Dezember 2026 · **Version:** 1.0.0-rc.105
+**Technischer Status:** Release-Kandidat für DEV und Abnahme; Live-Zahlungsprüfung und öffentliche Shop-Freigabe stehen aus.
 
 ## 1. Ausgangslage und Ziel
 

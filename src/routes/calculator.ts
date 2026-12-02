@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { verifyTurnstileToken } from '../lib/turnstile.js';
@@ -11,7 +11,8 @@ import { render } from '../lib/render.js';
 import { sendMail } from '../lib/mailer.js';
 import { notifyAdmin } from '../lib/notifications.js';
 import { cleanText, createReference, escapeHtml, isSameOrigin } from '../lib/http.js';
-import { MeshError, parseMesh, type MeshFormat } from '../lib/mesh.js';
+import { MeshError, type MeshFormat } from '../lib/mesh.js';
+import { analyzeMesh } from '../lib/mesh-analysis.js';
 import { calculatePrice, choosePrinter, type PriceMetrics, type PriceOptions } from '../lib/pricing.js';
 import { getPricingConfig } from '../lib/pricing-config.js';
 import { mailButton, mailLayout, mailLink, mailNotice, mailParagraph, mailSection, mailTable } from '../lib/mail-layout.js';
@@ -114,7 +115,7 @@ function safeFilename(name: string): string {
   return name.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'modell';
 }
 
-function jsonError(reply: import('fastify').FastifyReply, status: number, message: string) {
+function jsonError(reply: FastifyReply, status: number, message: string) {
   return reply.code(status).send({ ok: false, error: message });
 }
 
@@ -124,6 +125,30 @@ function meshErrorMessage(error: unknown): string {
 }
 
 export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
+  const maxModelUploads = 4;
+  let activeModelUploads = 0;
+  const withModelUpload = (
+    handler: (request: FastifyRequest, reply: FastifyReply, release: () => void) => Promise<unknown>,
+  ) => async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!isSameOrigin(request)) return jsonError(reply, 403, 'Die Anfrage konnte nicht zugeordnet werden.');
+    if (activeModelUploads >= maxModelUploads) {
+      reply.header('Retry-After', '5');
+      return jsonError(reply, 503, 'Die Modellanalyse ist ausgelastet. Bitte versuchen Sie es erneut.');
+    }
+    activeModelUploads += 1;
+    let active = true;
+    const release = () => {
+      if (!active) return;
+      active = false;
+      activeModelUploads -= 1;
+    };
+    try {
+      return await handler(request, reply, release);
+    } finally {
+      release();
+    }
+  };
+
   app.get('/3d-druck-rechner/', async (_request, reply) => {
     render(reply, 'pages/rechner.njk', {
       calculatorConfig: getCalculatorConfig(),
@@ -134,9 +159,7 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     '/3d-druck-rechner/analyse/',
     { config: { rateLimit: { max: 40, timeWindow: '1 hour' } } },
-    async (request, reply) => {
-      if (!isSameOrigin(request)) return jsonError(reply, 403, 'Die Anfrage konnte nicht zugeordnet werden.');
-
+    withModelUpload(async (request, reply) => {
       let data: MultipartData;
       try {
         data = await readMultipart(request);
@@ -152,10 +175,10 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
 
       let parsed;
       try {
-        parsed = parseMesh(data.file.buffer, data.file.filename);
+        parsed = await analyzeMesh(data.file.buffer, data.file.filename);
       } catch (error) {
         request.log.warn({ err: error, filename: data.file.filename }, 'Modell konnte nicht analysiert werden');
-        return jsonError(reply, 422, meshErrorMessage(error));
+        return jsonError(reply, error instanceof MeshError && error.code === 'busy' ? 503 : 422, meshErrorMessage(error));
       }
 
       const options = quoteOptions(data.fields);
@@ -173,15 +196,13 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
         filename: safeFilename(data.file.filename),
         size: data.file.buffer.length,
       });
-    },
+    }),
   );
 
   app.post(
     '/3d-druck-rechner/anfrage/',
     { config: { rateLimit: { max: 3, timeWindow: '1 hour' } } },
-    async (request, reply) => {
-      if (!isSameOrigin(request)) return jsonError(reply, 403, 'Die Anfrage konnte nicht zugeordnet werden.');
-
+    withModelUpload(async (request, reply, release) => {
       let data: MultipartData;
       try {
         data = await readMultipart(request);
@@ -196,6 +217,8 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
       if (!data.file) return jsonError(reply, 400, 'Bitte wählen Sie eine Modell-Datei aus.');
 
       const fields = data.fields;
+      const fileName = safeFilename(data.file.filename);
+      const fileSize = data.file.buffer.length;
       if (!(await verifyTurnstileToken(field(fields, 'cf-turnstile-response', 2048)))) {
         request.log.warn({}, 'Angebotsanfrage: Turnstile abgelehnt');
         recordBotEvent({
@@ -240,10 +263,10 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
 
       let parsedMesh;
       try {
-        parsedMesh = parseMesh(data.file.buffer, data.file.filename);
+        parsedMesh = await analyzeMesh(data.file.buffer, data.file.filename);
       } catch (error) {
         request.log.warn({ err: error, filename: data.file.filename }, 'Modell konnte nicht verarbeitet werden');
-        return jsonError(reply, 422, meshErrorMessage(error));
+        return jsonError(reply, error instanceof MeshError && error.code === 'busy' ? 503 : 422, meshErrorMessage(error));
       }
 
       const options: PriceOptions = {
@@ -309,8 +332,8 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
             price.weightG,
             price.totalCents,
             relativePath,
-            safeFilename(data.file.filename),
-            data.file.buffer.length,
+            fileName,
+            fileSize,
             sha256,
             new Date().toISOString(),
           );
@@ -320,6 +343,8 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
         fs.rmSync(absolutePath, { force: true });
         return jsonError(reply, 500, 'Die Anfrage konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.');
       }
+      data.file = null;
+      release();
 
       const summaryLines = [
         `Referenz: ${reference}`,
@@ -344,7 +369,7 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
         'Kalkulation:',
         ...price.breakdown.map((item) => `- ${item.label}: ${formatEuro(item.cents)}`),
         '',
-        `Datei: ${relativePath} (${safeFilename(data.file.filename)}, ${(data.file.buffer.length / 1024 / 1024).toFixed(1)} MB)`,
+        `Datei: ${relativePath} (${fileName}, ${(fileSize / 1024 / 1024).toFixed(1)} MB)`,
         `SHA-256: ${sha256}`,
         `Download: ${config.site.baseUrl}/admin/anfragen/${quoteId}/datei/`,
         `Im Admin: ${config.site.baseUrl}/admin/anfragen/${quoteId}/`,
@@ -380,8 +405,8 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
           ])),
           mailSection('Preis (unverbindlich)', `<p style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0a1530;">${escapeHtml(formatEuro(price.totalCents))}</p>${mailTable(price.breakdown.map((item) => [item.label, formatEuro(item.cents)]))}`),
           mailSection('Modell-Datei', `${mailTable([
-            ['Dateiname', safeFilename(data.file.filename)],
-            ['Größe', `${(data.file.buffer.length / 1024 / 1024).toFixed(1)} MB`],
+            ['Dateiname', fileName],
+            ['Größe', `${(fileSize / 1024 / 1024).toFixed(1)} MB`],
             ['SHA-256', sha256],
           ])}${mailButton(adminFileUrl, 'Modell herunterladen')}${mailNotice('Der Download ist nur nach Anmeldung im Admin-Bereich möglich.')}<p style="margin:8px 0 0;font-size:13px;">${mailLink(adminQuoteUrl, 'Anfrage im Admin öffnen')}</p>`),
           mailSection('Nachricht', mailParagraph(input.message || '–')),
@@ -445,7 +470,7 @@ export async function calculatorRoutes(app: FastifyInstance): Promise<void> {
 
       request.log.info({ reference, priceCents: price.totalCents }, 'Angebotsanfrage gespeichert');
       return reply.code(201).send({ ok: true, reference, priceCents: price.totalCents });
-    },
+    }),
   );
 
   app.get('/3d-druck-rechner/danke/', async (request, reply) => {

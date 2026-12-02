@@ -1,26 +1,16 @@
 import type { FastifyRequest } from 'fastify';
 
 /**
- * Einfacher CSRF-Schutz für Formulare: Origin/Referer muss zum Host passen.
+ * Einfacher CSRF-Schutz für Formulare: Origin/Referer muss zur Anfrage passen.
  * Zusätzlich schützt ein Honeypot-Feld und das Rate-Limit vor Spam.
  */
 export function isSameOrigin(request: FastifyRequest): boolean {
-  const host = (request.headers['x-forwarded-host'] as string | undefined) ?? request.headers.host;
-  if (!host) return false;
+  if (!request.host) return false;
 
-  const origin = request.headers.origin;
-  if (origin) {
+  const source = request.headers.origin ?? request.headers.referer;
+  if (source) {
     try {
-      return new URL(origin).host === host;
-    } catch {
-      return false;
-    }
-  }
-
-  const referer = request.headers.referer;
-  if (referer) {
-    try {
-      return new URL(referer).host === host;
+      return new URL(source).origin === new URL(`${request.protocol}://${request.host}`).origin;
     } catch {
       return false;
     }
