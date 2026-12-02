@@ -425,6 +425,12 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.109 – 2. Dezember 2026
+
+NGINX-Logformat im bestehenden DEV-VHost übernommen und per Testanfrage geprüft.
+Der Workflow `install-smoke.yml` deckt die technische Neuinstallation auf
+Ubuntu 24.04 sowie Logumstellung und Wiederherstellung ab.
+
 ## Release 1.0.0-rc.108 – 2. Dezember 2026
 
 Lesende Daten- und Archivprüfung für den Betriebscheck ergänzt. Die private

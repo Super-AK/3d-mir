@@ -198,7 +198,7 @@ laufen – vor dem Ausrollen die Version per Health-Endpunkt prüfen.
 **Stand: 02.12.2026** – bei jedem Release aktualisieren. Maßgeblich sind
 `package.json` (Version) und `docs/OFFENE-FRAGEN.md` (F-Nummern).
 
-- Version: `1.0.0-rc.108`
+- Version: `1.0.0-rc.109`
 - Offen vor dem Shop-Livegang sind die Stripe-Live-Schaltung (F68) und die
   Freigabe des Shops im Admin (F67). Die Release-Konfiguration startet mit
   geschlossenem Shop.

@@ -393,7 +393,12 @@ Prüft Node-Version, Dienststatus, `nginx -t`, alle wichtigen Seiten, Sicherheit
 
 ## Test auf frischer VM
 
-Der Installer wurde auf dem vorhandenen Ubuntu-26.04-System als idempotenter Re-Run getestet (Pakete, Build, Dienst, NGINX, Health-Check). Für die Abnahme auf einer frischen VM die folgende Checkliste abarbeiten:
+Der GitHub-Workflow **Ubuntu-Installationsabnahme** prüft auf einer frischen
+Ubuntu-24.04-VM die Installation, den systemd-Dienst, die HTTP-Routen, die
+SQLite-Integrität, die NGINX-Logumstellung sowie Backup und Restore. Die
+testinterne Domain benötigt weder öffentliches DNS noch Zertifikate. Für die
+vollständige Abnahme inklusive Firewall, TLS und Zahlungsanbieter gilt die
+folgende Checkliste:
 
 - [ ] Ubuntu 24.04/26.04 minimal, nur SSH erreichbar.
 - [ ] Code nach `/var/www/3d-mir.de` kopieren, `sudo deploy/install.sh` ausführen.
@@ -413,11 +418,21 @@ Der Installer wurde auf dem vorhandenen Ubuntu-26.04-System als idempotenter Re-
 
 ## Logs und Fehlersuche
 
-Die Anwendung protokolliert Pfade ohne Query-Parameter. Dieselbe Regel gilt
-für die NGINX-Vorlage. Bei bestehenden Installationen muss das Log-Format aus
-der aktualisierten Vorlage beim Ausrollen in den aktiven Vhost übernommen
-werden, damit Bestell- und Bestätigungslinks auch dort vor der Protokollierung
-geschützt sind.
+Die Anwendung und die NGINX-Vorlage protokollieren Pfade ohne Query-Parameter.
+Das NGINX-Format lässt außerdem den Referer weg. Bestehende Installationen
+lassen sich gezielt umstellen:
+
+```bash
+sudo deploy/update-nginx-log.sh
+```
+
+Das Skript sichert den aktiven VHost, prüft die Syntax mit `nginx -t` und lädt
+NGINX neu. Es übernimmt die Log-Regel in die Serverblöcke der Site. TLS- und
+Proxy-Direktiven werden aus der bestehenden Datei übernommen. Individuelle
+Log-Formate und zusätzliche Includes müssen vor der Umstellung geprüft werden.
+Der freigegebene PROD-Push kann die Umstellung mit `[nginx-logformat]` in der
+Commit-Nachricht auslösen. Bereits geschriebene Logs unterliegen weiterhin der
+Aufbewahrung und Rotation des Servers.
 
 ```bash
 journalctl -u 3d-mir.service -n 100 --no-pager   # Anwendung

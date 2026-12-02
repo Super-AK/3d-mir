@@ -3,6 +3,13 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.109] – 2. Dezember 2026
+
+- **NGINX:** Bestehende VHosts können mit Sicherung und Syntaxprüfung auf
+  Zugriffslogs ohne Query-Parameter und Referer umgestellt werden.
+- **Abnahme:** Ein separater GitHub-Workflow führt den Ubuntu-Installer und
+  einen vollständigen Backup-/Restore-Durchlauf auf einer frischen VM aus.
+
 ## [1.0.0-rc.108] – 2. Dezember 2026
 
 - **Betriebsabnahme:** `deploy/verify-data.sh` prüft die aktive SQLite-Datenbank

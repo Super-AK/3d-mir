@@ -1,0 +1,67 @@
+name: Ubuntu-Installationsabnahme
+
+on:
+  push:
+    branches: [codex/dev]
+    paths:
+      - '.github/workflows/install-smoke.yml'
+      - 'deploy/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/db/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Installation und Wiederherstellung auf Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: 3D-MIR mit dem Installer einrichten
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive DOMAIN=mir-install.test PORT=3041 \
+            ./deploy/install.sh --non-interactive --skip-firewall --skip-tls
+
+      - name: Dienst, Routen und Datenbank prüfen
+        run: |
+          sudo env DOMAIN=mir-install.test ./deploy/verify.sh
+          sudo ./deploy/verify-data.sh
+
+      - name: NGINX-Logformat beim Update prüfen
+        run: |
+          site=/etc/nginx/sites-available/mir-install.test.conf
+          sudo sed -i '/^log_format mir3d_3041 /,+1d; /access_log .* mir3d_3041;/d' "$site"
+          sudo nginx -t
+          sudo systemctl reload nginx
+          sudo env DOMAIN=mir-install.test ./deploy/update-nginx-log.sh
+          sudo env DOMAIN=mir-install.test ./deploy/update-nginx-log.sh
+
+          for attempt in 1 2 3 4 5; do
+            curl -fsS -o /dev/null -H 'Host: mir-install.test' -A 'mir-install-logprobe' \
+              -e 'http://mir-install.test/?referer-wert-probe' \
+              'http://127.0.0.1/api/health?query-wert-probe'
+            probe="$(sudo grep -F 'mir-install-logprobe' /var/log/nginx/3d-mir-access.log | tail -1 || true)"
+            [[ -z "$probe" ]] || break
+            sleep 1
+          done
+          [[ "$probe" == *'GET /api/health HTTP/'* ]]
+          [[ "$probe" != *'query-wert-probe'* && "$probe" != *'referer-wert-probe'* ]]
+
+      - name: Backup erstellen und wiederherstellen
+        run: |
+          backup_dir="$RUNNER_TEMP/3d-mir-archive"
+          sudo ./deploy/backup.sh "$backup_dir"
+          archive="$(sudo find "$backup_dir" -maxdepth 1 -name '3d-mir-*.tar.gz' -print -quit)"
+          sudo ./deploy/verify-data.sh --backup "$archive"
+          sudo ./deploy/restore.sh "$archive" < /dev/null
+          sudo ./deploy/verify-data.sh
+          curl -fsS -H 'Host: mir-install.test' http://127.0.0.1/api/health

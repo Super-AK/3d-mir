@@ -147,7 +147,7 @@ E-Mails können über SMTP versendet werden. Die Einrichtung ist sowohl im Admin
 | F51 | 🟡 In Arbeit | Sind weitere Produkte geplant? Bitte Name, Beschreibung, Preis, Varianten, Fotos. |
 | F52 | 🟡 In Arbeit | Sollen Produktbewertungen möglich sein? (Erfordert Konto + Moderation.) |
 | F53 | 🟡 In Arbeit | Kundenkonto gewünscht oder nur Gastbestellungen? (Aktuell ist das Konto optional und nicht aktiv.) |
-| F67 | 🔴 Offen | Soll der Shop nach Freigabe von Preisen, Versand und Recht live gehen? Checkout und Zahlung (Stripe-Testmodus) sind technisch aktiv; der Livegang erfolgt erst nach fachlicher Freigabe und Stripe-Live-Schaltung. |
+| F67 | 🔴 Offen | Der Betreiber kann den Checkout auf PROD über die private Testkasse abnehmen. Die öffentliche Shop-Freigabe erfolgt nach fachlicher Freigabe und Abschluss der Stripe-Live-Abnahme (F68). |
 
 ## 10. Recht und Datenschutz 🔴
 
