@@ -425,6 +425,12 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.110 – 2. Dezember 2026
+
+Die manuelle Testdatenbereinigung ist auf DEV auch bei geöffnetem Shop
+verfügbar, wenn sie in der Dienstumgebung freigegeben ist. Der Löschvorgang
+erfordert die Admin-Rolle, CSRF-Schutz und die Eingabe von `LÖSCHEN`.
+
 ## Release 1.0.0-rc.109 – 2. Dezember 2026
 
 NGINX-Logformat im bestehenden DEV-VHost übernommen und per Testanfrage geprüft.

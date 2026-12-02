@@ -95,12 +95,12 @@ function quoteFiles(): string[] {
  * Transaktion; Dateien werden anschließend entfernt.
  */
 export function canResetTestData(): boolean {
-  return config.isTest && getPublicationSettings().shopStatus !== 'AKTIV';
+  return config.devTestDataResetEnabled || (config.isTest && getPublicationSettings().shopStatus !== 'AKTIV');
 }
 
 export function resetTestData(): TestDataResetResult {
   if (!canResetTestData()) {
-    throw new Error('Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
+    throw new Error('Die Datenbereinigung ist auf dieser Instanz nicht freigegeben.');
   }
   const db = getDb();
   const summary = getTestDataSummary();

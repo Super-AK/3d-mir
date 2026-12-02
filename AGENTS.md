@@ -12,7 +12,7 @@ Service** (Schömberg).
 | | |
 | --- | --- |
 | Stack | Node.js ≥ 22, TypeScript (strict, ESM), Fastify 5, SQLite (WAL, `better-sqlite3`), Nunjucks, Vite, three.js |
-| DEV | `www3d-mir`, `http://192.168.252.14`, Checkout per DEV-Umgebungsvariable freigegeben |
+| DEV | `www3d-mir`, `http://192.168.252.14`, eigener Checkout und manuelle Datenbereinigung über DEV-Umgebungsvariablen |
 | PROD | `https://www.3d-mir.de`, separater Server; der öffentliche Checkout benötigt eine eigene Freigabe |
 | Installation je Server | `/var/www/3d-mir.de`, Dienst `3d-mir.service`, Benutzer `mir3d`, Port 3000 hinter NGINX |
 | Daten | DB `/var/lib/3d-mir/db/3d-mir.sqlite`, Uploads `/var/lib/3d-mir/uploads`, Logs `/var/log/3d-mir` |
@@ -198,7 +198,7 @@ laufen – vor dem Ausrollen die Version per Health-Endpunkt prüfen.
 **Stand: 02.12.2026** – bei jedem Release aktualisieren. Maßgeblich sind
 `package.json` (Version) und `docs/OFFENE-FRAGEN.md` (F-Nummern).
 
-- Version: `1.0.0-rc.109`
+- Version: `1.0.0-rc.110`
 - Offen vor dem Shop-Livegang sind die Stripe-Live-Schaltung (F68) und die
   Freigabe des Shops im Admin (F67). Die Release-Konfiguration startet mit
   geschlossenem Shop.

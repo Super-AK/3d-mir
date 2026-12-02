@@ -147,7 +147,10 @@ Prüfung ablehnt, enthält das Anwendungsprotokoll die Fehlercodes von Cloudflar
 
 ## Testdaten zurücksetzen
 
-Unter **Admin → Testdaten** lassen sich Daten in einer separaten Testinstanz mit `NODE_ENV=test`, eigener Datenbank und geschlossenem Shop endgültig löschen:
+Unter **Admin → Testdaten** können Administratoren die folgenden Daten der
+DEV-Instanz endgültig löschen. Die eigene DEV-Datenbank wird über
+`DEV_TEST_DATA_RESET_ENABLED=true` für diese Aktion freigegeben. Der Shop kann
+währenddessen geöffnet sein.
 
 | Bereich | Gelöscht werden |
 | --- | --- |
@@ -162,7 +165,7 @@ Damit werden auch der erfasste Umsatz und die Listen „Letzte Bestellungen“, 
 
 Erhalten bleiben Produkte, Preise, Kategorien, Bilder, Stammdaten, Rechtstexte, Einstellungen, Benutzer und das Audit-Protokoll. Der Vorgang selbst wird im Audit-Protokoll mit den gelöschten Anzahlen vermerkt.
 
-Vor dem endgültigen Löschen zeigt die Anwendung eine Bestätigungsseite mit allen Anzahlen. Zur Bestätigung muss `LÖSCHEN` eingegeben werden.
+Vor dem endgültigen Löschen zeigt die Anwendung eine Bestätigungsseite mit allen Anzahlen. Der Vorgang startet erst, wenn ein Admin `LÖSCHEN` eingibt und das Formular bestätigt.
 
 Die Produktionsinstanz bietet diese Löschaktion auch bei geschlossenem Shop nicht an.
 

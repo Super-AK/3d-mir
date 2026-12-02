@@ -20,9 +20,9 @@
     </div>
   {% endif %}
 
-  {% if not resetAllowed %}
+  {% if admin.role == 'admin' and not resetAllowed %}
     <div class="alert alert-danger" role="alert">
-      <p>Das Zurücksetzen ist nur in einer separaten Testinstanz mit geschlossenem Shop verfügbar.</p>
+      <p>Die Datenbereinigung ist auf dieser Instanz nicht freigegeben.</p>
     </div>
   {% endif %}
 

@@ -4673,7 +4673,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         typeof value === 'string' ? Number.parseInt(value, 10) || 0 : 0;
       render(reply, 'admin/testdata.njk', adminContext(request, {
         summary: getTestDataSummary(),
-        resetAllowed: canResetTestData(),
+        resetAllowed: request.admin?.role === 'admin' && canResetTestData(),
         resetDone: query.reset === '1',
         resetCounts: {
           orders: count(query.bestellungen),
@@ -4685,18 +4685,18 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       }));
     });
 
-    scope.get('/admin/testdaten/loeschen/', async (request, reply) => {
+    scope.get('/admin/testdaten/loeschen/', adminOnly, async (request, reply) => {
       if (!canResetTestData()) {
-        return adminError(request, reply, 403, 'Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
+        return adminError(request, reply, 403, 'Die Datenbereinigung ist auf dieser Instanz nicht freigegeben.');
       }
       render(reply, 'admin/testdata-confirm.njk', adminContext(request, {
         summary: getTestDataSummary(),
       }));
     });
 
-    scope.post('/admin/testdaten/loeschen/', async (request, reply) => {
+    scope.post('/admin/testdaten/loeschen/', adminOnly, async (request, reply) => {
       if (!canResetTestData()) {
-        return adminError(request, reply, 403, 'Das Zurücksetzen ist nur in einer Testinstanz mit geschlossenem Shop erlaubt.');
+        return adminError(request, reply, 403, 'Die Datenbereinigung ist auf dieser Instanz nicht freigegeben.');
       }
       const body = bodyObject(request);
       const confirmation = cleanText(body.confirm, 20).toUpperCase();

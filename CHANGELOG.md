@@ -3,6 +3,12 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.110] – 2. Dezember 2026
+
+- **DEV-Admin:** Auf dem getrennten DEV-Server lässt sich das manuelle
+  Zurücksetzen unabhängig von der Shop-Freigabe aktivieren. Admins starten es
+  nach Eingabe von `LÖSCHEN` selbst.
+
 ## [1.0.0-rc.109] – 2. Dezember 2026
 
 - **NGINX:** Bestehende VHosts können mit Sicherung und Syntaxprüfung auf

@@ -16,6 +16,7 @@ function readJson<T>(file: string): T {
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DEV_CHECKOUT_ENABLED: z.enum(['true', 'false']).default('false'),
+  DEV_TEST_DATA_RESET_ENABLED: z.enum(['true', 'false']).default('false'),
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(3000),
   DATA_DIR: z.string().default('/var/lib/3d-mir'),
@@ -78,6 +79,7 @@ export const config = {
   isProduction: env.NODE_ENV === 'production',
   isTest: env.NODE_ENV === 'test',
   devCheckoutEnabled: env.DEV_CHECKOUT_ENABLED === 'true',
+  devTestDataResetEnabled: env.DEV_TEST_DATA_RESET_ENABLED === 'true',
   host: env.HOST,
   port: env.PORT,
   root: ROOT,

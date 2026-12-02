@@ -93,6 +93,58 @@ describe('Admin-Berechtigungen', () => {
     }
   });
 
+  it('erlaubt Admins auf der freigegebenen DEV-Instanz das bestätigte Zurücksetzen bei offenem Shop', async () => {
+    const publication = getPublicationSettings();
+    const isTest = config.isTest;
+    const devTestDataResetEnabled = config.devTestDataResetEnabled;
+    const url = '/admin/testdaten/loeschen/';
+    const fixtureOrder = 'DEV-TESTDATEN';
+    const db = getDb();
+    db.prepare(`INSERT INTO orders (order_number, email, first_name, last_name, street, zip, city, country,
+      payment_method, shipping_method, total_cents, customer_id)
+      VALUES (?, ?, 'Test', 'Kunde', 'Teststraße', '12345', 'Testort', 'DE', 'vorkasse', 'Testversand', 1599, ?)`)
+      .run(fixtureOrder, customerEmail, customerId);
+    const findOrder = db.prepare('SELECT 1 FROM orders WHERE order_number = ?');
+
+    try {
+      config.isTest = false;
+      config.devTestDataResetEnabled = true;
+      savePublicationSettings({ ...publication, shopStatus: 'AKTIV' });
+      const page = await app.inject({ url, headers: { cookie: adminCookie } });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('Endgültig zurücksetzen');
+      const csrf = page.body.match(/name="_csrf" value="([a-f0-9]+)"/)?.[1];
+      if (!csrf) throw new Error('Das CSRF-Token für Testdaten fehlt.');
+
+      const payload = new URLSearchParams({ _csrf: csrf, confirm: 'LÖSCHEN' }).toString();
+      const headers = { ...formHeaders, cookie: adminCookie };
+      const support = await app.inject({ url, headers: { cookie: supportCookie } });
+      expect(support.statusCode).toBe(403);
+      const noCsrf = await app.inject({ method: 'POST', url, headers, payload: 'confirm=L%C3%96SCHEN' });
+      expect(noCsrf.statusCode).toBe(403);
+
+      config.devTestDataResetEnabled = false;
+      expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(403);
+      expect(findOrder.get(fixtureOrder)).toBeDefined();
+
+      config.devTestDataResetEnabled = true;
+      const unconfirmed = await app.inject({ method: 'POST', url, headers, payload: new URLSearchParams({ _csrf: csrf }).toString() });
+      expect(unconfirmed.headers.location).toMatch(/^\/admin\/testdaten\/loeschen\/\?fehler=/);
+      expect(findOrder.get(fixtureOrder)).toBeDefined();
+
+      const reset = await app.inject({ method: 'POST', url, headers, payload });
+      expect(reset.headers.location).toMatch(/^\/admin\/testdaten\/\?reset=1/);
+      expect(findOrder.get(fixtureOrder)).toBeUndefined();
+      expect(getCustomerById(customerId)).toBeDefined();
+      expect(db.prepare('SELECT 1 FROM products WHERE id = ?').get(productId)).toBeDefined();
+      expect(db.prepare("SELECT 1 FROM audit_log WHERE action = 'testdata.reset'").get()).toBeDefined();
+    } finally {
+      config.isTest = isTest;
+      config.devTestDataResetEnabled = devTestDataResetEnabled;
+      savePublicationSettings(publication);
+    }
+  });
+
   it('erlaubt Datenexporte nur Admins und bietet den Kundenexport als funktionierenden Link an', async () => {
     const routes = [
       '/admin/kunden/export/',

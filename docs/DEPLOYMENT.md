@@ -176,6 +176,9 @@ Vorgehen auf dem Produktivserver:
 - **DEV:** `http://192.168.252.14`, Host `www3d-mir`. Nur auf DEV setzt die
   Dienstumgebung `DEV_CHECKOUT_ENABLED=true`. Der Checkout bleibt bei geschlossenem
   Shop erreichbar. Bestellungen tragen `DEV-B-…` und liegen in der DEV-Datenbank.
+  `DEV_TEST_DATA_RESET_ENABLED=true` gibt den manuellen Reset im Admin frei.
+  Diese Einstellung gehört ausschließlich in eine DEV-Instanz mit eigener
+  Datenbank und gilt unabhängig von der Shop-Freigabe.
 - **PROD:** `https://www.3d-mir.de`. Die öffentliche Kasse folgt dem Schalter
   **Shop ist live**. Für die Zahlungsabnahme gibt ein Admin **Testkasse öffnen**
   im eigenen Browser frei. Die Freigabe gilt 30 Minuten. Die Schaltfläche ändert
