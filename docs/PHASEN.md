@@ -425,6 +425,13 @@
 - Startseiten-Überschrift geändert; Logo entfernt und Fallback greift.
 - Typecheck, Build und 48 Unit-Tests erfolgreich; Betriebsprüfung 28/28.
 
+## Release 1.0.0-rc.107 – 2. Dezember 2026
+
+Zod 4.6.7 und Vitest 4.1.12 schließen die zuvor im Lockfile gemeldeten
+Abhängigkeitsbefunde. Der JSON-Produktimport wurde mit Standardwerten und an
+seiner Obergrenze geprüft. Die 14 Shop-seitigen Faktura-Abnahmepunkte liefen
+mit einem Testtoken und synthetischen Daten erfolgreich durch.
+
 ## Release 1.0.0-rc.106 – 2. Dezember 2026
 
 Turnstile wird nach dem Laden des Skripts gerendert. Formulare warten auf ein

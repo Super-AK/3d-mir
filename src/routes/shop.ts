@@ -395,7 +395,7 @@ const checkoutSchema = z.object({
   shippingOptions: z.array(z.string().max(60)).default([]),
   customerNote: z.string().max(1000),
   consent: z.literal('1', {
-    errorMap: () => ({ message: 'Bitte akzeptieren Sie AGB und Widerrufsbelehrung.' }),
+    error: 'Bitte akzeptieren Sie AGB und Widerrufsbelehrung.',
   }),
 });
 

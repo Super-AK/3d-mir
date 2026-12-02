@@ -126,6 +126,42 @@ describe('Admin-Berechtigungen', () => {
     expect(adminPage.body).toContain('href="/admin/kunden/export/"');
   });
 
+  it('erhält Standardwerte beim JSON-Import und lehnt Dateien über dem Artikellimit ab', async () => {
+    const url = '/admin/produkte/import/';
+    const page = await app.inject({ url, headers: { cookie: adminCookie } });
+    const csrf = page.body.match(/name="_csrf" value="([a-f0-9]+)"/)?.[1];
+    if (!csrf) throw new Error('Das CSRF-Token für den Produktimport fehlt.');
+
+    async function importProducts(products: { name: string }[]) {
+      const form = new FormData();
+      form.set('_csrf', csrf!);
+      form.set('file', new Blob([JSON.stringify({ format: '3d-mir-products', products })], {
+        type: 'application/json',
+      }), 'produkte.json');
+      const upload = new Request(`http://localhost${url}`, { method: 'POST', body: form });
+      const contentType = upload.headers.get('content-type');
+      if (!contentType) throw new Error('Der Multipart-Inhaltstyp fehlt.');
+
+      const result = await app.inject({
+        method: 'POST', url, headers: { cookie: adminCookie, 'content-type': contentType },
+        payload: Buffer.from(await upload.arrayBuffer()),
+      });
+      expect(result.statusCode).toBe(303);
+      return new URL(result.headers.location!, 'http://localhost').searchParams;
+    }
+
+    const name = 'JSON-Import mit Standardwerten';
+    const accepted = await importProducts([{ name }]);
+    expect(accepted.has('fehler')).toBe(false);
+    expect(getDb().prepare('SELECT active, material FROM products WHERE name = ?').get(name))
+      .toEqual({ active: 1, material: 'PLA' });
+
+    const oversized = Array.from({ length: 201 }, (_, index) => ({ name: `Zusatzartikel ${index + 1}` }));
+    const rejected = await importProducts(oversized);
+    expect(rejected.get('fehler')).toContain('products:');
+    expect(getDb().prepare('SELECT 1 FROM products WHERE name = ?').get(oversized[0]?.name)).toBeUndefined();
+  });
+
   it('öffnet die Testkasse nur mit einer befristeten Admin-Freigabe', async () => {
     const publication = getPublicationSettings();
     savePublicationSettings({ ...publication, shopStatus: 'PLATZHALTER' });

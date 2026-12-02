@@ -63,7 +63,7 @@ const quoteSchema = z.object({
   scalePercent: z.coerce.number().min(10).max(400),
   unit: z.enum(['mm', 'inch']),
   consent: z.literal('1', {
-    errorMap: () => ({ message: 'Bitte bestätigen Sie, dass Sie die Datenschutzerklärung gelesen haben.' }),
+    error: 'Bitte bestätigen Sie, dass Sie die Datenschutzerklärung gelesen haben.',
   }),
 });
 

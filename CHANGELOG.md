@@ -3,6 +3,14 @@
 Alle wesentlichen Änderungen an der 3D-MIR-Webseite. Die Versionierung folgt
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.0.0-rc.107] – 2. Dezember 2026
+
+- **Abhängigkeiten:** Zod 4.6.7 prüft Größenlimits von Sammlungen vor der
+  Elementvalidierung. Vitest 4.1.12 ersetzt die frühere Worker-Abhängigkeit
+  Tinypool. Die Fehlermeldungen für fehlende Einwilligungen bleiben auf Deutsch.
+- **Abnahme:** JSON-Produktimport, Shop-Abläufe und die Shop-Seite der
+  Faktura-Schnittstelle wurden mit synthetischen Daten geprüft.
+
 ## [1.0.0-rc.106] – 2. Dezember 2026
 
 - **Bot-Prüfung:** Turnstile wird nach dem Laden des Skripts initialisiert.

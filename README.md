@@ -2,7 +2,7 @@
 
 Neue Webseite für **3D-MIR, 3D-Druck Service** (Schömberg): Leistungsseite, Sofort-Preisrechner mit 3D-Vorschau, kleiner Shop und Admin-Bereich.
 
-> **Version:** 1.0.0-rc.106 · **Status:** Release-Kandidat. Bestellungen lassen sich auf DEV prüfen. Auf PROD gibt die Testkasse nach dem Deployment einem Admin-Browser zeitlich begrenzten Zugang für die Live-Zahlungsabnahme. Die öffentliche Shop-Freigabe bleibt ein eigener Schritt. Siehe [`docs/OFFENE-FRAGEN.md`](docs/OFFENE-FRAGEN.md).
+> **Version:** 1.0.0-rc.107 · **Status:** Release-Kandidat. Bestellungen lassen sich auf DEV prüfen. Auf PROD gibt die Testkasse nach dem Deployment einem Admin-Browser zeitlich begrenzten Zugang für die Live-Zahlungsabnahme. Die öffentliche Shop-Freigabe bleibt ein eigener Schritt. Siehe [`docs/OFFENE-FRAGEN.md`](docs/OFFENE-FRAGEN.md).
 
 Änderungen und Versionshistorie: [`CHANGELOG.md`](CHANGELOG.md).
 

@@ -141,7 +141,7 @@ const contactSchema = z.object({
     .min(10, 'Bitte beschreiben Sie Ihr Anliegen in mindestens 10 Zeichen.')
     .max(5000, 'Die Nachricht ist zu lang (maximal 5000 Zeichen).'),
   consent: z.literal('1', {
-    errorMap: () => ({ message: 'Bitte bestätigen Sie, dass Sie die Datenschutzerklärung gelesen haben.' }),
+    error: 'Bitte bestätigen Sie, dass Sie die Datenschutzerklärung gelesen haben.',
   }),
 });
 
