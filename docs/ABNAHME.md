@@ -71,9 +71,12 @@ mit der echten Faktura-App und deren Bestandsdaten bleibt ein eigener Schritt.
 
 Eine lokale DEV-Sicherung wurde für die Datenprüfung in ein temporäres
 Verzeichnis eingelesen. Die SQLite-Integrität war in Ordnung. Die Prüfung
-meldete verwaiste Bestell- und Kundendatensätze wie im aktiven DEV-Bestand.
-Für die externe Wiederherstellungsprobe ein Archiv vom externen Speicher
-verwenden. Vor einer Bestandsbereinigung die Ursprungsdatensätze abgleichen.
+zeigte verwaiste Bestell- und Kontodatensätze. Am 2. Dezember 2026 wurden nach
+Sicherung und Probe auf einer separaten Kopie ausschließlich diese 90 Zeilen
+in der aktiven DEV-Datenbank bereinigt. Die anschließende Prüfung meldete keine
+Fremdschlüsselverletzungen. Die ursprünglichen Daten sind in einer geschützten
+Sicherung erhalten. Für die externe Wiederherstellungsprobe ein Archiv vom
+externen Speicher verwenden.
 
 Shop- und Bestellabläufe werden auf DEV (`http://192.168.252.14`) geprüft.
 Nach dem freigegebenen PROD-Deployment öffnet **Admin → Veröffentlichung →

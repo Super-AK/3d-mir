@@ -383,6 +383,15 @@ meldet Abweichungen zur fachlichen Prüfung. Vor einer Bereinigung verwaister
 Bestell- oder Zahlungsdaten nach den fehlenden Ursprungsdatensätzen in älteren
 Sicherungen suchen und den vorgesehenen Umgang mit dem Betreiber klären.
 
+Für eine freigegebene Bestandskorrektur zunächst eine konsistente
+SQLite-Sicherung in einem nur für den Betreiber lesbaren Verzeichnis ablegen.
+Die Sicherung enthält auch Zugangsdaten und gehört außerhalb des Repositorys.
+Die Korrektur an einer separaten Kopie testen. Auf dem Zielsystem nur
+die bestätigten Zeilen in einer Transaktion bearbeiten und vorher mit der
+Sicherung vergleichen. Anschließend `deploy/verify-data.sh` ausführen und den
+Health-Endpunkt prüfen. Falls später die ursprünglichen Elternzeilen gefunden
+werden, die gesicherten Datensätze zuerst in einer separaten Instanz abgleichen.
+
 ## Betriebsprüfung
 
 ```bash
